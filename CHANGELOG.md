@@ -1,0 +1,6 @@
+# Changelog
+
+## [1.1.0] - 2026-12-13 (candidate batch 58)
+
+- Introduce seven endpoint scopes for site draft/publish/restore and itinerary writes, retaining admin/session and realtime checks.
+- Seed existing admin role grants idempotently; add per-user overrides. Migration, UI, delegation and CI/staging validation pending. Do not promote.

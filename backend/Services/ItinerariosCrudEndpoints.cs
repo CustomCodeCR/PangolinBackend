@@ -65,7 +65,7 @@ public static class ItinerariosCrudEndpoints
             await db.SaveChangesAsync(ct);
             await updates.RegisteredAsync("itineraries");
             return Results.Created($"/api/itinerarios/{item.Id}", ToResponse(item));
-        });
+        }).RequirePangolinScope("pangolin.itineraries.create");
 
         // PUT reemplaza los campos editables; id y createdAt siempre son inmutables.
         admin.MapPut("/{id:guid}", async (
@@ -89,7 +89,7 @@ public static class ItinerariosCrudEndpoints
                 return Results.Conflict(new { error = "El itinerario cambió o fue eliminado. Volvé a cargarlo." });
             }
             return Results.Ok(ToResponse(item));
-        });
+        }).RequirePangolinScope("pangolin.itineraries.edit");
 
         admin.MapDelete("/{id:guid}", async (
             Guid id, AppDbContext db, ContentUpdatesPublisher updates, HttpContext http, CancellationToken ct) =>
@@ -109,7 +109,7 @@ public static class ItinerariosCrudEndpoints
                 return Results.Conflict(new { error = "El itinerario cambió o fue eliminado. Volvé a cargarlo." });
             }
             return Results.NoContent();
-        });
+        }).RequirePangolinScope("pangolin.itineraries.delete");
     }
 
     private static ItinerarioResponse ToResponse(Itinerario item) => new(

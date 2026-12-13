@@ -286,3 +286,26 @@ BEGIN
     END IF;
 END;
 $$;
+
+-- Batch 58: apply as schema owner before API deployment.
+CREATE TABLE IF NOT EXISTS pangolin_role_scope_grants (
+    role_code VARCHAR(20) NOT NULL CHECK (role_code = 'admin'),
+    scope_code VARCHAR(150) NOT NULL CHECK (scope_code LIKE 'pangolin.%'),
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    PRIMARY KEY (role_code, scope_code)
+);
+CREATE TABLE IF NOT EXISTS pangolin_user_scope_overrides (
+    usuario_id UUID NOT NULL REFERENCES usuarios(uuid) ON DELETE CASCADE,
+    scope_code VARCHAR(150) NOT NULL CHECK (scope_code LIKE 'pangolin.%'),
+    enabled BOOLEAN NOT NULL,
+    PRIMARY KEY (usuario_id, scope_code)
+);
+INSERT INTO pangolin_role_scope_grants (role_code, scope_code) VALUES
+    ('admin', 'pangolin.site.view'),
+    ('admin', 'pangolin.site.edit-draft'),
+    ('admin', 'pangolin.site.publish'),
+    ('admin', 'pangolin.site.restore'),
+    ('admin', 'pangolin.itineraries.create'),
+    ('admin', 'pangolin.itineraries.edit'),
+    ('admin', 'pangolin.itineraries.delete')
+ON CONFLICT (role_code, scope_code) DO NOTHING;

@@ -223,7 +223,7 @@ public static class SiteCmsEndpoints
 
         var admin = app.MapGroup("/api/admin/content/site").RequireAuthorization("admin");
         admin.MapGet("", async (AppDbContext db, CancellationToken ct) =>
-            Results.Ok(await db.SiteCmsSlots.AsNoTracking().OrderBy(x => x.Key).ToListAsync(ct)));
+            Results.Ok(await db.SiteCmsSlots.AsNoTracking().OrderBy(x => x.Key).ToListAsync(ct))).RequirePangolinScope("pangolin.site.view");
 
         admin.MapPut("/{key}", async Task<IResult> (string key, SaveSiteDraftRequest draft, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
         {
@@ -251,7 +251,7 @@ public static class SiteCmsEndpoints
             await db.SaveChangesAsync(ct);
             await updates.AdminsAsync("site-admin");
             return Results.Ok(slot);
-        });
+        }).RequirePangolinScope("pangolin.site.edit-draft");
 
         admin.MapPost("/{key}/publish", async Task<IResult> (string key, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
         {
@@ -270,7 +270,7 @@ public static class SiteCmsEndpoints
             await updates.AdminsAsync("site-admin");
             await updates.PublicAsync("site");
             return Results.Ok(slot);
-        });
+        }).RequirePangolinScope("pangolin.site.publish");
 
         admin.MapPost("/{key}/restore", async Task<IResult> (string key, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
         {
@@ -287,7 +287,7 @@ public static class SiteCmsEndpoints
             await updates.AdminsAsync("site-admin");
             await updates.PublicAsync("site");
             return Results.Ok(slot);
-        });
+        }).RequirePangolinScope("pangolin.site.restore");
     }
 
     private static string? Normalize(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
