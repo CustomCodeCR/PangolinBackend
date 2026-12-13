@@ -26,3 +26,7 @@ No grants UI/API yet; user-admin delegation, alternate routes, frontend/realtime
 | POST | /api/admin/content/media | pangolin.media.create |
 | PUT | /api/admin/content/media/{id:guid} | pangolin.media.edit |
 | DELETE | /api/admin/content/media/{id:guid} | pangolin.media.delete |
+
+## Test candidate
+
+The disposable PangolinScopeHttpHarness exercises the actual scope filter and PostgreSQL grant lookups; it does not deploy or connect to real databases. Full production-route and realtime validation remains pending.

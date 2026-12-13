@@ -1,0 +1,39 @@
+name: Pangolin granular scope candidate
+on:
+  push:
+    branches: [feature/granular-scopes-courier-20261212]
+  pull_request:
+    branches: [main-2]
+    paths:
+      - 'backend/**'
+      - 'tests/PangolinScopeHttpHarness/**'
+      - '.github/workflows/granular-scope-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  scope-http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pangolin_ci
+          POSTGRES_PASSWORD: fixture-only-password
+          POSTGRES_DB: pangolin_scope_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CI: 'true'
+      PANGOLIN_SCOPE_TEST_POSTGRES: 'Host=127.0.0.1;Port=5432;Database=pangolin_scope_ci;Username=pangolin_ci;Password=fixture-only-password'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build backend/CastroFallas.MiniQuote.Api.csproj --configuration Release
+      - run: dotnet run --project tests/PangolinScopeHttpHarness/PangolinScopeHttpHarness.csproj --configuration Release

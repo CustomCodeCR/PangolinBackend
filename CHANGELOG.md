@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.2.1] - 2026-12-13 (candidate batch 58)
+
+- Add isolated PostgreSQL and HTTP authorization tests for all 20 capabilities, role inheritance, user revocation and migration idempotency.
+
 ## [1.2.0] - 2026-12-13 (candidate batch 58)
 
 - Add 13 endpoint-specific scopes for news, comments and media records; preserve role, session, validation and realtime controls.
