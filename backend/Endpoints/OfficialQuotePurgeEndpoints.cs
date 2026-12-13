@@ -1,5 +1,6 @@
 using CastroFallas.MiniQuote.Api.Data;
 using CastroFallas.MiniQuote.Api.Services.Auth;
+using CastroFallas.MiniQuote.Api.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 using Npgsql;
@@ -37,15 +38,14 @@ public static class OfficialQuotePurgeEndpoints
                 .Select(x => new { x.Id, x.CustomerName, x.Status, x.Authorization,
                     x.ShipmentType, x.CreatedAtUtc, x.ArchivedAtUtc })
                 .ToListAsync(ct);
-            // Every authenticated admin may purge eligible records; authorization
-            // to dispatch quotes to Dhole is a separate, unrelated capability.
-            var canPurge = true;
+            var canPurge = await PangolinScopeAuthorization.IsAllowedAsync(db, actor, "pangolin.quotes.purge", ct)
+                && await PangolinScopeAuthorization.IsAllowedAsync(db, actor, "pangolin.quotes.purge-archived", ct);
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(new { items, total, page = n, canPurge });
-        }).RequireRateLimiting("auth");
+        }).RequireRateLimiting("auth").RequirePangolinScope("pangolin.quotes.view-archived");
 
-        admin.MapDelete("/archived/{id:guid}", PurgeQuoteAsync).RequireRateLimiting("auth");
-        admin.MapDelete("/{id:guid}/purge", PurgeQuoteAsync).RequireRateLimiting("auth");
+        admin.MapDelete("/archived/{id:guid}", PurgeQuoteAsync).RequireRateLimiting("auth").RequirePangolinScope("pangolin.quotes.purge-archived").RequirePangolinScope("pangolin.quotes.purge");
+        admin.MapDelete("/{id:guid}/purge", PurgeQuoteAsync).RequireRateLimiting("auth").RequirePangolinScope("pangolin.quotes.purge");
 
         return app;
     }

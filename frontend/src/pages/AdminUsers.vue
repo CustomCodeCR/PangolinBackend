@@ -9,12 +9,16 @@ interface ManagedUser {
   correo: string
   nombre?: string
   role: AppRole
+  savedRole: AppRole
   activo: boolean
   savedActive: boolean
   creadoEn?: string
 }
 
 const users = ref<ManagedUser[]>([])
+const permissions = ref({ canCreate: false, canEdit: false, canDelete: false, canManageAdmins: false })
+function canEditUser(user: ManagedUser) { return permissions.value.canEdit && user.id !== authState.user?.id && (permissions.value.canManageAdmins || (user.role !== 'administrador' && user.savedRole !== 'administrador')) }
+function canDeleteUser(user: ManagedUser) { return permissions.value.canDelete && (permissions.value.canManageAdmins || user.savedRole !== 'administrador') }
 const creating = ref(false)
 const showCreate = ref(false)
 const newUser = ref({ nombre: '', correo: '', role: 'cliente' as 'cliente' | 'administrador', codigoDynamics: '' })
@@ -31,6 +35,7 @@ function roleLabel(role: AppRole) {
 
 async function loadUsers() {
   loading.value = true
+  permissions.value = { canCreate: false, canEdit: false, canDelete: false, canManageAdmins: false }
   error.value = ''
   if (authState.previewRole) {
     users.value = []
@@ -46,6 +51,8 @@ async function loadUsers() {
       ? 'La API de administración de usuarios aún no está conectada.'
       : `No se pudo cargar la lista (HTTP ${response.status}).`)
     const body = await response.json()
+    const caps = body.permissions
+    permissions.value = { canCreate: caps?.canCreate === true, canEdit: caps?.canEdit === true, canDelete: caps?.canDelete === true, canManageAdmins: caps?.canManageAdmins === true }
     const list = Array.isArray(body) ? body : body.users ?? body.usuarios ?? body.data
     if (!Array.isArray(list)) throw new Error('La API debe devolver una lista de usuarios.')
     users.value = (list as unknown[]).map((entry): ManagedUser => {
@@ -61,6 +68,7 @@ async function loadUsers() {
         correo: String(item.correo ?? item.email ?? ''),
         ...(typeof nombre === 'string' ? { nombre } : {}),
         role,
+        savedRole: role,
         activo: item.activo === false || item.active === false ? false : true,
         savedActive: !(item.activo === false || item.active === false),
         ...(typeof creadoEn === 'string' ? { creadoEn } : {})
@@ -74,7 +82,7 @@ async function loadUsers() {
 }
 
 async function updateUser(user: ManagedUser) {
-  if (authState.previewRole) return
+  if (authState.previewRole || !canEditUser(user)) return
   savingId.value = user.id
   error.value = ''
   notice.value = ''
@@ -99,7 +107,7 @@ async function updateUser(user: ManagedUser) {
 
 
 async function deleteUser(user: ManagedUser) {
-  if (authState.previewRole || user.activo || user.savedActive || savingId.value || deletingId.value) return
+  if (authState.previewRole || !canDeleteUser(user) || user.activo || user.savedActive || savingId.value || deletingId.value) return
   if (user.id === authState.user?.id) {
     error.value = 'No puedes eliminar tu propia cuenta.'
     return
@@ -128,7 +136,7 @@ async function deleteUser(user: ManagedUser) {
 }
 
 async function createUser() {
-  if (authState.previewRole || creating.value) return
+  if (authState.previewRole || !permissions.value.canCreate || (newUser.value.role === 'administrador' && !permissions.value.canManageAdmins) || creating.value) return
   creating.value = true
   error.value = ''
   notice.value = ''
@@ -175,7 +183,7 @@ onMounted(loadUsers)
       <div class="admin-users-note"><strong>Acceso protegido:</strong> cada cambio debe validarse y guardarse en el backend. Las cuentas se crean únicamente por administradores. Los roles asignables son cliente y administrador.</div>
       <div v-if="error" class="admin-users-message admin-users-message--error" role="alert">{{ error }} <button type="button" @click="loadUsers">Reintentar</button></div>
       <p v-if="notice" class="admin-users-message admin-users-message--success" role="status">{{ notice }}</p>
-      <section v-if="!authState.previewRole" class="admin-users-card admin-users-create" aria-label="Crear usuario">
+      <section v-if="!authState.previewRole && permissions.canCreate" class="admin-users-card admin-users-create" aria-label="Crear usuario">
         <header class="admin-users-card__heading">
           <div><h2>Crear usuario</h2><p>Agregá una cuenta con acceso por correo y código OTP.</p></div>
           <button type="button" @click="showCreate = !showCreate">{{ showCreate ? 'Cancelar' : 'Agregar usuario' }}</button>
@@ -183,7 +191,7 @@ onMounted(loadUsers)
         <form v-if="showCreate" class="admin-users-create-form" @submit.prevent="createUser">
           <label>Nombre o empresa<input v-model.trim="newUser.nombre" required minlength="2" maxlength="500" autocomplete="organization" /></label>
           <label>Correo electrónico<input v-model.trim="newUser.correo" type="email" required maxlength="255" autocomplete="email" /></label>
-          <div class="admin-users-create-role"><label>Rol</label><FieldDropdown v-model="newUser.role" aria-label="Rol del nuevo usuario" :options="[{ value: 'cliente', label: 'Cliente' }, { value: 'administrador', label: 'Administrador' }]" /></div>
+          <div class="admin-users-create-role"><label>Rol</label><FieldDropdown v-model="newUser.role" aria-label="Rol del nuevo usuario" :options="permissions.canManageAdmins ? [{ value: 'cliente', label: 'Cliente' }, { value: 'administrador', label: 'Administrador' }] : [{ value: 'cliente', label: 'Cliente' }]" /></div>
           <label v-if="newUser.role === 'cliente'">Código Dynamics de la empresa (opcional)<input v-model.trim="newUser.codigoDynamics" maxlength="200" placeholder="Código asignado a la empresa" /></label>
           <p class="admin-users-create-hint">El cliente se vincula a su empresa mediante el código Dynamics. Los administradores reciben una entidad interna independiente.</p>
           <button class="admin-users-save" type="submit" :disabled="creating">{{ creating ? 'Creando…' : 'Crear cuenta' }}</button>
@@ -199,9 +207,9 @@ onMounted(loadUsers)
             <tbody>
               <tr v-for="user in users" :key="user.id">
                 <td data-label="Cuenta"><strong>{{ user.nombre || user.correo }}</strong><small v-if="user.nombre">{{ user.correo }}</small></td>
-                <td data-label="Rol"><FieldDropdown :min-menu-width="190" :model-value="user.role" :aria-label="`Rol de ${user.correo}`" :options="[{value:'cliente',label:'Cliente'},{value:'administrador',label:'Administrador'}]" @update:model-value="value => user.role = value === 'administrador' ? 'administrador' : 'cliente'" /></td>
-                <td data-label="Estado"><FieldDropdown :min-menu-width="190" :model-value="String(user.activo)" :aria-label="`Estado de ${user.correo}`" :options="[{value:'true',label:'Activo'},{value:'false',label:'Desactivado'}]" @update:model-value="value => user.activo = value === 'true'" /></td>
-                <td data-label="Acción"><div class="admin-users-actions"><button class="admin-users-save" type="button" :disabled="savingId === user.id || deletingId === user.id" @click="updateUser(user)">{{ savingId === user.id ? 'Guardando…' : 'Guardar' }}</button><button class="admin-users-delete" type="button" :aria-label="`Eliminar cuenta de ${user.correo}`" :disabled="Boolean(authState.previewRole) || user.activo || user.savedActive || user.id === authState.user?.id || Boolean(savingId) || Boolean(deletingId)" :title="user.activo || user.savedActive ? 'Primero desactivá y guardá la cuenta para poder eliminarla.' : 'Eliminar cuenta desactivada'" @click="deleteUser(user)">{{ deletingId === user.id ? 'Eliminando…' : 'Eliminar' }}</button></div></td>
+                <td data-label="Rol"><FieldDropdown :min-menu-width="190" :model-value="user.role" :aria-label="`Rol de ${user.correo}`" :disabled="!canEditUser(user)" :options="permissions.canManageAdmins || user.savedRole === 'administrador' ? [{value:'cliente',label:'Cliente'},{value:'administrador',label:'Administrador'}] : [{value:'cliente',label:'Cliente'}]" @update:model-value="value => user.role = value === 'administrador' ? 'administrador' : 'cliente'" /></td>
+                <td data-label="Estado"><FieldDropdown :min-menu-width="190" :model-value="String(user.activo)" :aria-label="`Estado de ${user.correo}`" :disabled="!canEditUser(user)" :options="[{value:'true',label:'Activo'},{value:'false',label:'Desactivado'}]" @update:model-value="value => user.activo = value === 'true'" /></td>
+                <td data-label="Acción"><div class="admin-users-actions"><button v-if="permissions.canEdit" class="admin-users-save" type="button" :disabled="!canEditUser(user) || savingId === user.id || deletingId === user.id" @click="updateUser(user)">{{ savingId === user.id ? 'Guardando…' : 'Guardar' }}</button><button v-if="permissions.canDelete" class="admin-users-delete" type="button" :aria-label="`Eliminar cuenta de ${user.correo}`" :disabled="!canDeleteUser(user) || Boolean(authState.previewRole) || user.activo || user.savedActive || user.id === authState.user?.id || Boolean(savingId) || Boolean(deletingId)" :title="user.activo || user.savedActive ? 'Primero desactivá y guardá la cuenta para poder eliminarla.' : 'Eliminar cuenta desactivada'" @click="deleteUser(user)">{{ deletingId === user.id ? 'Eliminando…' : 'Eliminar' }}</button></div></td>
               </tr>
             </tbody>
           </table>

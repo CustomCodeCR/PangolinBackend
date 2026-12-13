@@ -11,7 +11,7 @@ type ArchivedRow = {id:string;customerName:string;shipmentType:string;status:str
 type Detail = {id:string;customerName:string;mode:string;shipmentType:string;status:string;authorization:string;dholeDispatchState:string;dholePriority:string|null;dholeReceiptCandidate?:string|null;dholeVerifiedReference?:string|null;dholeVerifiedAtUtc?:string|null;dholeConfirmationEmailState?:string|null;createdAtUtc:string;form:Record<string,unknown>;history:{action:string;comment:string|null;createdAtUtc:string}[]}
 const rows=ref<Row[]>([])
 const detail=ref<Detail|null>(null)
-const permissions=ref({canView:false,canManage:false,canAuthorize:false,dholeApprovalQueueEnabled:false,dholeDirectOutboxEnabled:false})
+const permissions=ref({canView:false,canViewDetail:false,canViewArchived:false,canEdit:false,canArchive:false,canPurge:false,canManage:false,canAuthorize:false,dholeApprovalQueueEnabled:false,dholeDirectOutboxEnabled:false})
 const state=ref('Received')
 const comment=ref('')
 const dholePriority=ref('Green')
@@ -38,15 +38,15 @@ async function api<T>(url:string, init:RequestInit={}):Promise<T>{
   if(!r.ok) throw new Error(typeof data.error==='string'?data.error:'HTTP '+r.status)
   return data as T
 }
-async function load(){busy.value=true;error.value='';try{
+async function load(){if(!permissions.value.canView)return;busy.value=true;error.value='';try{
   const r=await api<{items:Row[];total:number}>('/api/admin/quotes/official?page='+page.value)
   rows.value=r.items;total.value=r.total;emit('total-change',r.total)
 }catch(e){error.value=msg(e)}finally{busy.value=false}}
-async function open(id:string){error.value='';detail.value=null;try{
+async function open(id:string){if(!permissions.value.canViewDetail)return;error.value='';detail.value=null;try{
   const r=await api<Detail>('/api/admin/quotes/official/'+id);detail.value=r;state.value=r.status;comment.value='';dholePriority.value=r.dholePriority||'Green'
 }catch(e){error.value=msg(e)}}
 async function review(){
-  if(!detail.value||busy.value)return
+  if(!detail.value||!permissions.value.canEdit||busy.value)return
   if(state.value==='Cancelled' && !comment.value.trim()){
     error.value='Para cancelar la solicitud, indicá el motivo en el comentario interno.'
     return
@@ -58,7 +58,7 @@ async function review(){
   await api('/api/admin/quotes/official/'+detail.value.id+'/review',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:state.value,comment:comment.value||null})})
   notice.value='Revisión guardada.';const id=detail.value.id;await load();await open(id)
 }catch(e){error.value=msg(e)}finally{busy.value=false}}
-async function decide(choice:'Authorized'|'Rejected'){if(!detail.value||busy.value)return;busy.value=true;error.value='';notice.value='';try{
+async function decide(choice:'Authorized'|'Rejected'){if(!detail.value||!permissions.value.canAuthorize||busy.value)return;busy.value=true;error.value='';notice.value='';try{
   const selected=choice==='Authorized' && permissions.value.dholeApprovalQueueEnabled ? '&priority='+encodeURIComponent(dholePriority.value) : ''
   await api('/api/admin/quotes/official/'+detail.value.id+'/authorization?decision='+choice+selected,{method:'PUT'})
   notice.value=choice==='Authorized'
@@ -69,7 +69,7 @@ async function decide(choice:'Authorized'|'Rejected'){if(!detail.value||busy.val
 // Archive hides only terminal work from the inbox. The DB keeps the original
 // quote and audit history; Dhole-linked requests are always protected.
 async function removeSelected(){
-  if(!detail.value || !permissions.value.canManage || busy.value)return
+  if(!detail.value || !permissions.value.canArchive || busy.value)return
   const id=detail.value.id
   const name=detail.value.customerName
   if(!window.confirm('¿Archivar la solicitud de '+name+'?\n\nSe ocultará de la bandeja activa, pero la solicitud y el historial quedan guardados para auditoría. No cancela operaciones de Dhole. Para restaurarla se requiere intervención administrativa.'))return
@@ -84,6 +84,7 @@ async function removeSelected(){
   }catch(e){error.value=msg(e)}finally{busy.value=false}
 }
 async function loadArchived(){
+  if(!permissions.value.canViewArchived)return
   busy.value=true;error.value=''
   try{
     const response=await api<{items:ArchivedRow[];total:number;canPurge:boolean}>(
@@ -94,6 +95,7 @@ async function loadArchived(){
   }catch(e){error.value=msg(e)}finally{busy.value=false}
 }
 async function toggleArchived(){
+  if(!permissions.value.canViewArchived)return
   showArchived.value=!showArchived.value
   if(showArchived.value)await loadArchived()
 }
@@ -106,7 +108,7 @@ async function purgeArchived(item:ArchivedRow){
 }
 async function purgeSelected(){
   if(!detail.value || detail.value.status!=='Cancelled' ||
-    !permissions.value.canView || busy.value)return
+    !permissions.value.canPurge || busy.value)return
   await purgeQuote(detail.value.id, false)
 }
 async function purgeQuote(id:string, fromArchive:boolean){
@@ -145,12 +147,14 @@ async function purgeQuote(id:string, fromArchive:boolean){
 onMounted(async()=>{const user=await refreshSession();if(user?.role!=='administrador'){error.value='Requiere sesión de administrador.';return}
   try {
     permissions.value = await api('/api/admin/quotes/official/permissions/me')
-    if (permissions.value.canView) {
-      await load()
-      const selected = new URLSearchParams(window.location.search).get('quote') || ''
-      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(selected))
-        await open(selected)
+    if (permissions.value.canView) await load()
+    if (!permissions.value.canView && permissions.value.canViewArchived) {
+      showArchived.value = true
+      await loadArchived()
     }
+    const selected = new URLSearchParams(window.location.search).get('quote') || ''
+    if (permissions.value.canViewDetail && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(selected))
+      await open(selected)
   } catch(e) { error.value = msg(e) }
 })
 
@@ -221,19 +225,19 @@ function displayDate(iso: string): string { return new Date(iso).toLocaleString(
       </div>
       <p v-if="error" class="off-admin-alert" role="alert">{{error}}</p>
       <p v-if="notice" class="off-admin-ok" role="status">{{notice}}</p>
-      <section v-if="!permissions.canView" class="off-admin-card off-admin-empty">
+      <section v-if="!permissions.canView && !permissions.canViewArchived && !permissions.canViewDetail" class="off-admin-card off-admin-empty">
         <h2>Acceso pendiente</h2>
         <p>Para consultar solicitudes necesitás una cuenta administrativa activa.</p>
       </section>
-      <div v-else class="off-admin-grid">
-        <section class="off-admin-card" aria-label="Lista de solicitudes">
+      <div v-else-if="permissions.canView || permissions.canViewDetail" class="off-admin-grid">
+        <section v-if="permissions.canView" class="off-admin-card" aria-label="Lista de solicitudes">
           <div class="off-admin-card-heading">
             <div>
               <p class="off-admin-card-eyebrow">BANDEJA DE ENTRADA</p>
               <h2>Solicitudes <span class="off-admin-counter">{{total}}</span></h2>
             </div>
             <div class="off-admin-actions">
-              <button v-if="permissions.canView" type="button" class="off-admin-button"
+              <button v-if="permissions.canViewArchived" type="button" class="off-admin-button"
                 :disabled="busy" @click="toggleArchived">{{showArchived ? 'Ocultar archivadas' : 'Ver archivadas'}}</button>
               <button type="button" class="off-admin-button" :disabled="busy" @click="load">Actualizar</button>
             </div>
@@ -242,7 +246,7 @@ function displayDate(iso: string): string { return new Date(iso).toLocaleString(
           <div class="off-admin-list">
             <button v-for="item in rows" :key="item.id" type="button" class="off-admin-item"
               :class="{ 'is-selected': detail?.id === item.id }"
-              :aria-pressed="detail?.id === item.id" @click="open(item.id)">
+              :aria-pressed="detail?.id === item.id" :disabled="!permissions.canViewDetail" @click="open(item.id)">
               <span class="off-admin-item-top">
                 <strong>{{item.customerName}}</strong>
                 <span class="off-admin-type">{{item.mode}} · {{item.shipmentType}}</span>
@@ -260,7 +264,7 @@ function displayDate(iso: string): string { return new Date(iso).toLocaleString(
             <button class="off-admin-button" type="button" :disabled="page*20>=total||busy" @click="page++;load()">Siguiente</button>
           </div>
         </section>
-        <section class="off-admin-card off-admin-detail" aria-label="Detalle de la solicitud">
+        <section v-if="permissions.canViewDetail" class="off-admin-card off-admin-detail" aria-label="Detalle de la solicitud">
           <template v-if="detail">
             <div class="off-admin-card-heading">
               <div>
@@ -269,13 +273,13 @@ function displayDate(iso: string): string { return new Date(iso).toLocaleString(
                 <p class="off-admin-muted off-admin-reference">Referencia: {{detail.id}}</p>
               </div>
               <div class="off-admin-actions">
-                <button v-if="permissions.canManage" type="button" class="off-admin-delete"
+                <button v-if="permissions.canArchive" type="button" class="off-admin-delete"
                   :disabled="busy || (detail.status!=='Closed' && detail.authorization!=='Rejected')"
                   :title="detail.status==='Closed' || detail.authorization==='Rejected'
                     ? 'Archivar una solicitud finalizada sin integración Dhole'
                     : 'Para archivar, primero cerrá o rechazá la solicitud'"
                   :aria-label="'Archivar cotización de '+detail.customerName" @click="removeSelected">Archivar</button>
-                <button v-if="permissions.canView" type="button"
+                <button v-if="permissions.canPurge" type="button"
                   class="off-admin-delete off-admin-purge"
                   :disabled="busy || detail.status!=='Cancelled'"
                   :title="detail.status!=='Cancelled'
@@ -315,7 +319,7 @@ function displayDate(iso: string): string { return new Date(iso).toLocaleString(
                 <dd>{{readableValue(value)}}</dd>
               </div>
             </dl>
-            <form v-if="permissions.canManage && detail.status!=='Cancelled'" class="off-admin-form" @submit.prevent="review">
+            <form v-if="permissions.canEdit && detail.status!=='Cancelled'" class="off-admin-form" @submit.prevent="review">
               <h3>Revisión administrativa</h3>
               <div class="off-admin-select-field">
                 <label>Estado de la solicitud</label>
@@ -360,7 +364,7 @@ function displayDate(iso: string): string { return new Date(iso).toLocaleString(
           </div>
         </section>
       </div>
-      <section v-if="showArchived && permissions.canView" class="off-admin-card off-admin-archived" aria-label="Cotizaciones archivadas">
+      <section v-if="showArchived && permissions.canViewArchived" class="off-admin-card off-admin-archived" aria-label="Cotizaciones archivadas">
         <div class="off-admin-card-heading">
           <div>
             <p class="off-admin-card-eyebrow">ARCHIVO ADMINISTRATIVO</p>

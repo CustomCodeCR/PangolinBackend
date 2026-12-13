@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "ecosystem": "Pangolin",
+  "component": "PangolinBackend",
+  "version": "1.4.1",
+  "frontendVersion": "1.2.0",
+  "ecosystemVersion": "4.0.0",
+  "releaseId": "DH-20261212-GRANULAR-SCOPES-4000",
+  "releaseStatus": "candidate-incomplete-ci-staging-pending"
+}

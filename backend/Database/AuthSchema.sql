@@ -286,3 +286,64 @@ BEGIN
     END IF;
 END;
 $$;
+
+-- Batch 58: apply as schema owner before API deployment.
+CREATE TABLE IF NOT EXISTS pangolin_role_scope_grants (
+    role_code VARCHAR(20) NOT NULL CHECK (role_code = 'admin'),
+    scope_code VARCHAR(150) NOT NULL CHECK (scope_code LIKE 'pangolin.%'),
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    PRIMARY KEY (role_code, scope_code)
+);
+CREATE TABLE IF NOT EXISTS pangolin_user_scope_overrides (
+    usuario_id UUID NOT NULL REFERENCES usuarios(uuid) ON DELETE CASCADE,
+    scope_code VARCHAR(150) NOT NULL CHECK (scope_code LIKE 'pangolin.%'),
+    enabled BOOLEAN NOT NULL,
+    PRIMARY KEY (usuario_id, scope_code)
+);
+INSERT INTO pangolin_role_scope_grants (role_code, scope_code) VALUES
+    ('admin', 'pangolin.site.view'),
+    ('admin', 'pangolin.site.edit-draft'),
+    ('admin', 'pangolin.site.publish'),
+    ('admin', 'pangolin.site.restore'),
+    ('admin', 'pangolin.itineraries.create'),
+    ('admin', 'pangolin.itineraries.edit'),
+    ('admin', 'pangolin.itineraries.delete'),
+    ('admin', 'pangolin.comments.view'),
+    ('admin', 'pangolin.comments.create'),
+    ('admin', 'pangolin.comments.edit'),
+    ('admin', 'pangolin.comments.delete'),
+    ('admin', 'pangolin.news.view'),
+    ('admin', 'pangolin.news.create'),
+    ('admin', 'pangolin.news.edit'),
+    ('admin', 'pangolin.news.delete'),
+    ('admin', 'pangolin.media.view-storage-status'),
+    ('admin', 'pangolin.media.view'),
+    ('admin', 'pangolin.media.create'),
+    ('admin', 'pangolin.media.edit'),
+    ('admin', 'pangolin.media.delete'),
+    ('admin', 'pangolin.users.view'),
+    ('admin', 'pangolin.users.create'),
+    ('admin', 'pangolin.users.edit'),
+    ('admin', 'pangolin.users.delete'),
+    ('admin', 'pangolin.quotes.view-permissions'),
+    ('admin', 'pangolin.quotes.view'),
+    ('admin', 'pangolin.quotes.view-detail'),
+    ('admin', 'pangolin.quotes.archive'),
+    ('admin', 'pangolin.quotes.edit'),
+    ('admin', 'pangolin.quotes.authorize'),
+    ('admin', 'pangolin.quotes.view-archived'),
+    ('admin', 'pangolin.quotes.purge-archived'),
+    ('admin', 'pangolin.quotes.purge'),
+    ('admin', 'pangolin.media.upload'),
+    ('admin', 'pangolin.media.view-file'),
+    ('admin', 'pangolin.media.view-inventory'),
+    ('admin', 'pangolin.media.webp-backfill'),
+    ('admin', 'pangolin.social.facebook.edit'),
+    ('admin', 'pangolin.social.instagram.edit'),
+    ('admin', 'pangolin.integrations.view-location-preview'),
+    ('admin', 'pangolin.integrations.view-equipment-preview'),
+    ('admin', 'pangolin.integrations.view-lookup-catalog'),
+    ('admin', 'pangolin.media.webp-backfill-apply'),
+    ('admin', 'pangolin.news.publish'),
+    ('admin', 'pangolin.comments.publish')
+ON CONFLICT (role_code, scope_code) DO NOTHING;

@@ -474,6 +474,8 @@ app.MapGet("/api/health/ready", async (AppDbContext db, IConfiguration config, C
         await db.Database.ExecuteSqlRawAsync("SELECT quote_id, shipping_type FROM quote_maritime_details LIMIT 0", ct);
         await db.Database.ExecuteSqlRawAsync("SELECT quote_id, entry_country FROM quote_multimodal_details LIMIT 0", ct);
         await db.Database.ExecuteSqlRawAsync("SELECT id FROM auth_admin_user_audit LIMIT 0", ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT role_code, scope_code, enabled FROM pangolin_role_scope_grants LIMIT 0", ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT usuario_id, scope_code, enabled FROM pangolin_user_scope_overrides LIMIT 0", ct);
         await db.Database.ExecuteSqlRawAsync("SELECT id, published FROM public.cms_news LIMIT 0", ct);
         await db.Database.ExecuteSqlRawAsync("SELECT id, published FROM public.cms_comments LIMIT 0", ct);
         await db.Database.ExecuteSqlRawAsync("SELECT id, src FROM public.cms_media LIMIT 0", ct);
@@ -545,11 +547,14 @@ app.MapPost("/api/auth/verify-otp", async (
     }
 }).RequireRateLimiting("auth");
 
-app.MapGet("/api/auth/me", async (AuthService auth, HttpContext http, CancellationToken ct) =>
+app.MapGet("/api/auth/me", async (AuthService auth, AppDbContext db, HttpContext http, CancellationToken ct) =>
 {
     http.Response.Headers.CacheControl = "no-store";
     var user = await auth.GetIdentityAsync(http, ct);
-    return user is null ? Results.Unauthorized() : Results.Ok(user);
+    if (user is null) return Results.Unauthorized();
+    var scopes = await PangolinScopeAuthorization.GetAllowedScopesAsync(db, user, ct);
+    return Results.Ok(new { user.UsuarioId, user.ClienteId, user.NombreCliente, user.Correo,
+        user.TipoAcceso, user.Role, user.AdminType, scopes });
 }).RequireAuthorization("registered");
 
 app.MapPost("/api/auth/logout", async (AuthService auth, HttpContext http, CancellationToken ct) =>

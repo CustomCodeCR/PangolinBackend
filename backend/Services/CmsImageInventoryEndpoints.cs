@@ -116,7 +116,7 @@ public static class CmsImageInventoryEndpoints
                     x.Key, x.PublishedMediaId, x.DraftMediaId
                 }).ToArray()
             });
-        }).RequireAuthorization("admin");
+        }).RequireAuthorization("admin").RequirePangolinScope("pangolin.media.view-inventory");
     }
 
     private static string Classify(string prefix, int chars)

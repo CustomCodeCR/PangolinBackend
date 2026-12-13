@@ -22,6 +22,10 @@ public static class CmsMediaBackfillEndpoints
             Guid id, BackfillRequest input, AppDbContext db, ObjectStorageService storage,
             IConfiguration configuration, ILoggerFactory loggerFactory, HttpContext http, CancellationToken ct) =>
         {
+            // A dry run is read-only. Applying the same request needs a separate capability.
+            if (input.Apply && !await PangolinScopeAuthorization.IsAllowedAsync(db, http,
+                    "pangolin.media.webp-backfill-apply", ct))
+                return Results.Forbid();
             // Do not cache administrative inventory, including 400/404/409 results.
             http.Response.Headers.CacheControl = MediaHttpCachePolicy.NoStore;
             if (!storage.Enabled)
@@ -155,6 +159,6 @@ public static class CmsMediaBackfillEndpoints
             {
                 if (claimed) ApplySlot.Release();
             }
-        }).RequireAuthorization("admin");
+        }).RequireAuthorization("admin").RequirePangolinScope("pangolin.media.webp-backfill");
     }
 }
