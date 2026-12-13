@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.3.2] - 2026-12-13 (candidate batch 59)
+
+- Allow independent archived quote and detail UI access without the active-list permission; guard list requests separately.
+- Version bundled Vue frontend 1.0.0 → 1.1.0 and synchronize package lock metadata.
+
 ## [1.3.1] - 2026-12-13 (candidate batch 59)
 
 - Gate user administration controls using additive server capability flags and test both purge alias requirements in the disposable HTTP fixture.

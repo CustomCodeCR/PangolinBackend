@@ -38,7 +38,7 @@ async function api<T>(url:string, init:RequestInit={}):Promise<T>{
   if(!r.ok) throw new Error(typeof data.error==='string'?data.error:'HTTP '+r.status)
   return data as T
 }
-async function load(){busy.value=true;error.value='';try{
+async function load(){if(!permissions.value.canView)return;busy.value=true;error.value='';try{
   const r=await api<{items:Row[];total:number}>('/api/admin/quotes/official?page='+page.value)
   rows.value=r.items;total.value=r.total;emit('total-change',r.total)
 }catch(e){error.value=msg(e)}finally{busy.value=false}}
@@ -147,12 +147,14 @@ async function purgeQuote(id:string, fromArchive:boolean){
 onMounted(async()=>{const user=await refreshSession();if(user?.role!=='administrador'){error.value='Requiere sesión de administrador.';return}
   try {
     permissions.value = await api('/api/admin/quotes/official/permissions/me')
-    if (permissions.value.canView) {
-      await load()
-      const selected = new URLSearchParams(window.location.search).get('quote') || ''
-      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(selected))
-        await open(selected)
+    if (permissions.value.canView) await load()
+    if (!permissions.value.canView && permissions.value.canViewArchived) {
+      showArchived.value = true
+      await loadArchived()
     }
+    const selected = new URLSearchParams(window.location.search).get('quote') || ''
+    if (permissions.value.canViewDetail && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(selected))
+      await open(selected)
   } catch(e) { error.value = msg(e) }
 })
 
@@ -223,12 +225,12 @@ function displayDate(iso: string): string { return new Date(iso).toLocaleString(
       </div>
       <p v-if="error" class="off-admin-alert" role="alert">{{error}}</p>
       <p v-if="notice" class="off-admin-ok" role="status">{{notice}}</p>
-      <section v-if="!permissions.canView" class="off-admin-card off-admin-empty">
+      <section v-if="!permissions.canView && !permissions.canViewArchived && !permissions.canViewDetail" class="off-admin-card off-admin-empty">
         <h2>Acceso pendiente</h2>
         <p>Para consultar solicitudes necesitás una cuenta administrativa activa.</p>
       </section>
-      <div v-else class="off-admin-grid">
-        <section class="off-admin-card" aria-label="Lista de solicitudes">
+      <div v-else-if="permissions.canView || permissions.canViewDetail" class="off-admin-grid">
+        <section v-if="permissions.canView" class="off-admin-card" aria-label="Lista de solicitudes">
           <div class="off-admin-card-heading">
             <div>
               <p class="off-admin-card-eyebrow">BANDEJA DE ENTRADA</p>
@@ -262,7 +264,7 @@ function displayDate(iso: string): string { return new Date(iso).toLocaleString(
             <button class="off-admin-button" type="button" :disabled="page*20>=total||busy" @click="page++;load()">Siguiente</button>
           </div>
         </section>
-        <section class="off-admin-card off-admin-detail" aria-label="Detalle de la solicitud">
+        <section v-if="permissions.canViewDetail" class="off-admin-card off-admin-detail" aria-label="Detalle de la solicitud">
           <template v-if="detail">
             <div class="off-admin-card-heading">
               <div>
