@@ -1,6 +1,7 @@
 using CastroFallas.MiniQuote.Api.Data;
 using CastroFallas.MiniQuote.Api.Models;
 using CastroFallas.MiniQuote.Api.Services.Realtime;
+using CastroFallas.MiniQuote.Api.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace CastroFallas.MiniQuote.Api.Endpoints;
@@ -78,7 +79,7 @@ public static class FacebookFeaturedVideoEndpoints
             await updates.AdminsAsync("site-admin");
             await updates.PublicAsync("site");
             return Results.Ok(new { url = link, mediaId = slot.PublishedMediaId });
-        }).RequireAuthorization("admin");
+        }).RequireAuthorization("admin").RequirePangolinScope("pangolin.social.facebook.edit").RequirePangolinScope("pangolin.site.edit-draft").RequirePangolinScope("pangolin.site.publish");
 
         return app;
     }

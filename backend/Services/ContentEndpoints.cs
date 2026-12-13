@@ -104,10 +104,12 @@ public static class ContentEndpoints
                 .Select(x => new { x.Id, x.Author, x.Section, x.Message, x.Published })
                 .ToListAsync(ct))).RequirePangolinScope("pangolin.comments.view");
 
-        admin.MapPost("/comments", async (SaveCommentRequest input, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
+        admin.MapPost("/comments", async (SaveCommentRequest input, AppDbContext db, ContentUpdatesPublisher updates, HttpContext http, CancellationToken ct) =>
         {
             var error = ValidateComment(input);
             if (error is not null) return Results.BadRequest(new { error });
+            if (input.Published && !await PangolinScopeAuthorization.IsAllowedAsync(db, http, "pangolin.comments.publish", ct))
+                return Results.Forbid();
             var comment = new ManagedComment();
             ApplyComment(comment, input);
             db.ManagedComments.Add(comment);
@@ -117,26 +119,36 @@ public static class ContentEndpoints
             return Results.Created($"/api/admin/content/comments/{comment.Id}", CommentView(comment));
         }).RequirePangolinScope("pangolin.comments.create");
 
-        admin.MapPut("/comments/{id:guid}", async (Guid id, SaveCommentRequest input, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
+        admin.MapPut("/comments/{id:guid}", async (Guid id, SaveCommentRequest input, AppDbContext db, ContentUpdatesPublisher updates, HttpContext http, CancellationToken ct) =>
         {
             var error = ValidateComment(input);
             if (error is not null) return Results.BadRequest(new { error });
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM public.cms_comments WHERE id = {id} FOR UPDATE", ct);
             var comment = await db.ManagedComments.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (comment is null) return Results.NotFound(new { error = "Comentario no encontrado." });
+            if ((comment.Published || input.Published) && !await PangolinScopeAuthorization.IsAllowedAsync(db, http, "pangolin.comments.publish", ct))
+                return Results.Forbid();
             var wasPublished = comment.Published;
             ApplyComment(comment, input);
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
             await updates.AdminsAsync("comments-admin");
             if (wasPublished || comment.Published) await updates.PublicAsync("comments");
             return Results.Ok(CommentView(comment));
         }).RequirePangolinScope("pangolin.comments.edit");
 
-        admin.MapDelete("/comments/{id:guid}", async (Guid id, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
+        admin.MapDelete("/comments/{id:guid}", async (Guid id, AppDbContext db, ContentUpdatesPublisher updates, HttpContext http, CancellationToken ct) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM public.cms_comments WHERE id = {id} FOR UPDATE", ct);
             var comment = await db.ManagedComments.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (comment is null) return Results.NotFound(new { error = "Comentario no encontrado." });
+            if (comment.Published && !await PangolinScopeAuthorization.IsAllowedAsync(db, http, "pangolin.comments.publish", ct))
+                return Results.Forbid();
             db.ManagedComments.Remove(comment);
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
             await updates.AdminsAsync("comments-admin");
             if (comment.Published) await updates.PublicAsync("comments");
             return Results.NoContent();
@@ -148,10 +160,12 @@ public static class ContentEndpoints
                 .Select(x => new { x.Id, x.Title, x.Category, x.Description, x.Body, x.Image, x.Published, x.Author, x.PublishedAt, x.ExpiresAt, x.Slug, x.ContentModifiedAt })
                 .ToListAsync(ct))).RequirePangolinScope("pangolin.news.view");
 
-        admin.MapPost("/news", async (SaveNewsRequest input, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
+        admin.MapPost("/news", async (SaveNewsRequest input, AppDbContext db, ContentUpdatesPublisher updates, HttpContext http, CancellationToken ct) =>
         {
             var validation = ValidateNews(input);
             if (validation is not null) return Results.BadRequest(new { error = validation });
+            if (input.Published && !await PangolinScopeAuthorization.IsAllowedAsync(db, http, "pangolin.news.publish", ct))
+                return Results.Forbid();
             var news = new ManagedNews();
             ApplyNews(news, input);
             db.ManagedNews.Add(news);
@@ -162,26 +176,36 @@ public static class ContentEndpoints
         }).RequirePangolinScope("pangolin.news.create");
 
         admin.MapPut("/news/{id:guid}", async (
-            Guid id, SaveNewsRequest input, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
+            Guid id, SaveNewsRequest input, AppDbContext db, ContentUpdatesPublisher updates, HttpContext http, CancellationToken ct) =>
         {
             var validation = ValidateNews(input);
             if (validation is not null) return Results.BadRequest(new { error = validation });
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM public.cms_news WHERE id = {id} FOR UPDATE", ct);
             var news = await db.ManagedNews.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (news is null) return Results.NotFound(new { error = "Noticia no encontrada." });
+            if ((news.Published || input.Published) && !await PangolinScopeAuthorization.IsAllowedAsync(db, http, "pangolin.news.publish", ct))
+                return Results.Forbid();
             var wasPublished = news.Published;
             ApplyNews(news, input);
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
             await updates.AdminsAsync("news-admin");
             if (wasPublished || news.Published) await updates.PublicAsync("news");
             return Results.Ok(NewsView(news));
         }).RequirePangolinScope("pangolin.news.edit");
 
-        admin.MapDelete("/news/{id:guid}", async (Guid id, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
+        admin.MapDelete("/news/{id:guid}", async (Guid id, AppDbContext db, ContentUpdatesPublisher updates, HttpContext http, CancellationToken ct) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM public.cms_news WHERE id = {id} FOR UPDATE", ct);
             var news = await db.ManagedNews.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (news is null) return Results.NotFound(new { error = "Noticia no encontrada." });
+            if (news.Published && !await PangolinScopeAuthorization.IsAllowedAsync(db, http, "pangolin.news.publish", ct))
+                return Results.Forbid();
             db.ManagedNews.Remove(news);
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
             await updates.AdminsAsync("news-admin");
             if (news.Published) await updates.PublicAsync("news");
             return Results.NoContent();

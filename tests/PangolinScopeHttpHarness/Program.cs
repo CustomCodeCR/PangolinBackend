@@ -56,6 +56,15 @@ app.MapGet("/fixture/purge-alias", () => Results.Ok())
     .RequireAuthorization("admin")
     .RequirePangolinScope("pangolin.quotes.purge-archived")
     .RequirePangolinScope("pangolin.quotes.purge");
+app.MapGet("/fixture/upload-alias", () => Results.Ok()).RequireAuthorization("admin")
+    .RequirePangolinScope("pangolin.media.upload").RequirePangolinScope("pangolin.media.create");
+app.MapGet("/fixture/social-publish", () => Results.Ok()).RequireAuthorization("admin")
+    .RequirePangolinScope("pangolin.social.facebook.edit")
+    .RequirePangolinScope("pangolin.site.edit-draft").RequirePangolinScope("pangolin.site.publish");
+app.MapPost("/fixture/backfill", async (bool apply, AppDbContext db, HttpContext http, CancellationToken ct) =>
+    apply && !await PangolinScopeAuthorization.IsAllowedAsync(db, http, "pangolin.media.webp-backfill-apply", ct)
+        ? Results.Forbid() : Results.Ok()).RequireAuthorization("admin")
+    .RequirePangolinScope("pangolin.media.webp-backfill");
 await app.StartAsync();
 using var client = app.GetTestClient();
 async Task Expect(string scope, string? actor, HttpStatusCode expected)
@@ -66,9 +75,9 @@ async Task Expect(string scope, string? actor, HttpStatusCode expected)
     if (response.StatusCode != expected)
         throw new Exception($"{scope}/{actor}: expected {expected}, actual {response.StatusCode}");
 }
-if (PangolinScopeAuthorization.Catalog.Count != 33 ||
-    PangolinScopeAuthorization.Catalog.Distinct(StringComparer.Ordinal).Count() != 33)
-    throw new Exception("Expected 33 distinct scope codes.");
+if (PangolinScopeAuthorization.Catalog.Count != 45 ||
+    PangolinScopeAuthorization.Catalog.Distinct(StringComparer.Ordinal).Count() != 45)
+    throw new Exception("Expected 45 distinct scope codes.");
 foreach (var scope in PangolinScopeAuthorization.Catalog)
 {
     await Expect(scope, "admin", HttpStatusCode.OK);
@@ -101,7 +110,27 @@ await Expect("pangolin.users.edit", "admin", HttpStatusCode.Forbidden);
 await Expect("pangolin.users.create", "admin", HttpStatusCode.OK);
 await Expect("pangolin.users.delete", "admin", HttpStatusCode.OK);
 await Override(admin, "pangolin.users.edit", true);
+await Override(admin, "pangolin.media.create", false);
+await Expect("upload-alias", "admin", HttpStatusCode.Forbidden);
+await Expect("pangolin.media.upload", "admin", HttpStatusCode.OK);
+await Override(admin, "pangolin.media.create", true);
+await Expect("upload-alias", "admin", HttpStatusCode.OK);
+await Override(admin, "pangolin.media.webp-backfill-apply", false);
+foreach (var apply in new[] { false, true })
+{
+    using var request = new HttpRequestMessage(HttpMethod.Post, "/fixture/backfill?apply=" + apply.ToString().ToLowerInvariant());
+    request.Headers.Add("X-Fixture-Actor", "admin");
+    using var response = await client.SendAsync(request);
+    if (response.StatusCode != (apply ? HttpStatusCode.Forbidden : HttpStatusCode.OK))
+        throw new Exception("Dry-run/apply authorization mismatch.");
+}
+await Override(admin, "pangolin.media.webp-backfill-apply", true);
+await Override(admin, "pangolin.news.publish", false);
+await Expect("pangolin.news.publish", "admin", HttpStatusCode.Forbidden);
+await Expect("pangolin.news.edit", "admin", HttpStatusCode.OK);
+await Override(admin, "pangolin.news.publish", true);
 await Override(admin, "pangolin.site.publish", false);
+await Expect("social-publish", "admin", HttpStatusCode.Forbidden);
 await Expect("pangolin.site.publish", "admin", HttpStatusCode.Forbidden);
 await Expect("pangolin.site.edit-draft", "admin", HttpStatusCode.OK);
 await Expect("pangolin.site.restore", "admin", HttpStatusCode.OK);
@@ -128,7 +157,7 @@ await using (var serviceScope = app.Services.CreateAsyncScope())
     if (await PangolinScopeAuthorization.IsAllowedAsync(db, identity, "pangolin.unknown", default))
         throw new Exception("Unknown capability must fail closed.");
 }
-Console.WriteLine("PASS: 33 exact endpoint capabilities, admin compatibility, anonymous/client denial, independent revocation, migration idempotency.");
+Console.WriteLine("PASS: 45 distinct capabilities, admin compatibility, anonymous/client denial, independent revocation, migration idempotency.");
 
 internal sealed record FixtureActors(Guid Admin, Guid Client);
 internal sealed class FixtureAuth(

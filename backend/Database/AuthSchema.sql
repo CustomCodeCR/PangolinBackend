@@ -333,5 +333,17 @@ INSERT INTO pangolin_role_scope_grants (role_code, scope_code) VALUES
     ('admin', 'pangolin.quotes.authorize'),
     ('admin', 'pangolin.quotes.view-archived'),
     ('admin', 'pangolin.quotes.purge-archived'),
-    ('admin', 'pangolin.quotes.purge')
+    ('admin', 'pangolin.quotes.purge'),
+    ('admin', 'pangolin.media.upload'),
+    ('admin', 'pangolin.media.view-file'),
+    ('admin', 'pangolin.media.view-inventory'),
+    ('admin', 'pangolin.media.webp-backfill'),
+    ('admin', 'pangolin.social.facebook.edit'),
+    ('admin', 'pangolin.social.instagram.edit'),
+    ('admin', 'pangolin.integrations.view-location-preview'),
+    ('admin', 'pangolin.integrations.view-equipment-preview'),
+    ('admin', 'pangolin.integrations.view-lookup-catalog'),
+    ('admin', 'pangolin.media.webp-backfill-apply'),
+    ('admin', 'pangolin.news.publish'),
+    ('admin', 'pangolin.comments.publish')
 ON CONFLICT (role_code, scope_code) DO NOTHING;

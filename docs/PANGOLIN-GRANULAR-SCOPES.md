@@ -48,3 +48,19 @@ The disposable PangolinScopeHttpHarness exercises the actual scope filter and Po
 | DELETE | /api/admin/quotes/official/{id:guid}/purge | pangolin.quotes.purge |
 
 The archived purge endpoint additionally requires `pangolin.quotes.purge` to avoid alias bypass. Existing explicit Dhole approval is still required. Administrator account creation/promotion/modification requires all catalog scopes and, for an existing target with historical approval, the actor's explicit approval entitlement. This conservative rule is not a replacement for future role delegation and administration UI. Existing public/customer quote routes are unchanged. CI/staging and full realtime verification pending.
+
+## Batch 60 — multimedia and integrations
+
+| Method | Route | Scope |
+|---|---|---|
+| POST | /api/admin/content/media/upload | pangolin.media.upload; also pangolin.media.create |
+| GET | /api/admin/content/media/{id:guid}/file | pangolin.media.view-file |
+| GET | /api/admin/content/media/inventory | pangolin.media.view-inventory |
+| POST | /api/admin/content/media/{id:guid}/webp-backfill | pangolin.media.webp-backfill |
+| PUT | /api/admin/content/facebook-video | pangolin.social.facebook.edit; also pangolin.site.edit-draft, pangolin.site.publish |
+| PUT | /api/admin/content/instagram-reel | pangolin.social.instagram.edit; also pangolin.site.edit-draft, pangolin.site.publish |
+| GET | /api/dhole/quote-location-preview | pangolin.integrations.view-location-preview |
+| GET | /api/dhole/quote-equipment-preview | pangolin.integrations.view-equipment-preview |
+| GET | /api/admin/dhole/lookup-catalogs/{catalog} | pangolin.integrations.view-lookup-catalog |
+
+Additional action capabilities (not additional endpoints): `pangolin.media.webp-backfill-apply` for Apply=true; `pangolin.news.publish` and `pangolin.comments.publish` for create-published and any edit/delete affecting published content. Existing base permissions remain required. Published row edits/deletes are serialized with PostgreSQL row locks. Public routes unchanged. Frontend capability controls and full actual-route/realtime tests pending.

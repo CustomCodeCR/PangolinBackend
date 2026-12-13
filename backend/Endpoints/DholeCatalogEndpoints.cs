@@ -76,7 +76,7 @@ public static class DholeCatalogEndpoints
                 return Results.Json(new { code = "catalog_upstream_unavailable" },
                     statusCode: StatusCodes.Status502BadGateway);
             }
-        }).RequireAuthorization("admin").RequireRateLimiting("public-read");
+        }).RequireAuthorization("admin").RequireRateLimiting("public-read").RequirePangolinScope("pangolin.integrations.view-location-preview");
 
         // Admin-only isolated equipment preview; does NOT alter any quote form.
         app.MapGet("/api/dhole/quote-equipment-preview", async (
@@ -115,7 +115,7 @@ public static class DholeCatalogEndpoints
                 return Results.Json(new { code = "catalog_upstream_unavailable" },
                     statusCode: StatusCodes.Status502BadGateway);
             }
-        }).RequireAuthorization("admin").RequireRateLimiting("public-read");
+        }).RequireAuthorization("admin").RequireRateLimiting("public-read").RequirePangolinScope("pangolin.integrations.view-equipment-preview");
 
         // Public quote form: available only when BOTH the dynamic form and
         // its matching server-side submit validation are explicitly enabled.
@@ -178,7 +178,7 @@ public static class DholeCatalogEndpoints
                 return Results.Json(new { code = "dhole_lookup_upstream_unavailable" },
                     statusCode: StatusCodes.Status502BadGateway);
             }
-        }).RequireAuthorization("admin").RequireRateLimiting("auth");
+        }).RequireAuthorization("admin").RequireRateLimiting("auth").RequirePangolinScope("pangolin.integrations.view-lookup-catalog");
 
         return app;
     }

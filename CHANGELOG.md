@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.0] - 2026-12-13 (candidate batch 60)
+
+- Add nine endpoint-specific scopes for binary media, WebP maintenance, social publication and private Dhole catalog previews.
+- Separate three action scopes for WebP apply and news/comment publication; guard live mutations and serialize edits/deletes against publication. Keep public reads and existing realtime notifications unchanged.
+- Extend isolated PostgreSQL/HTTP tests to 45 capabilities, alias revocation and dry-run/apply separation. UI, actual-route tests and staging pending.
+
 ## [1.3.2] - 2026-12-13 (candidate batch 59)
 
 - Allow independent archived quote and detail UI access without the active-list permission; guard list requests separately.

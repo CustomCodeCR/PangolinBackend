@@ -109,12 +109,12 @@ public static class ManagedMediaObjectEndpoints
                 media.Id, media.Name, media.Kind, media.Src,
                 media.ObjectKey, media.MimeType, media.SizeBytes
             });
-        }).RequireAuthorization("admin");
+        }).RequireAuthorization("admin").RequirePangolinScope("pangolin.media.upload").RequirePangolinScope("pangolin.media.create");
 
         app.MapGet("/api/admin/content/media/{id:guid}/file", async Task<IResult> (
             Guid id, AppDbContext db, ObjectStorageService storage, HttpContext http, CancellationToken ct) =>
             await ReadObject(id, db, storage, http, onlyPublished: false, ct))
-            .RequireAuthorization("admin");
+            .RequireAuthorization("admin").RequirePangolinScope("pangolin.media.view-file");
 
         app.MapGet("/api/content/media/{id:guid}/file", async Task<IResult> (
             Guid id, int? width, AppDbContext db, ObjectStorageService storage,

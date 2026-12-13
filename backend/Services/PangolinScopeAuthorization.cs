@@ -41,6 +41,18 @@ public static class PangolinScopeAuthorization
         "pangolin.quotes.view-archived",
         "pangolin.quotes.purge-archived",
         "pangolin.quotes.purge",
+        "pangolin.media.upload",
+        "pangolin.media.view-file",
+        "pangolin.media.view-inventory",
+        "pangolin.media.webp-backfill",
+        "pangolin.social.facebook.edit",
+        "pangolin.social.instagram.edit",
+        "pangolin.integrations.view-location-preview",
+        "pangolin.integrations.view-equipment-preview",
+        "pangolin.integrations.view-lookup-catalog",
+        "pangolin.media.webp-backfill-apply",
+        "pangolin.news.publish",
+        "pangolin.comments.publish",
     });
 
     public static async Task<bool> IsAllowedAsync(AppDbContext db, AuthIdentity identity,
@@ -57,6 +69,13 @@ public static class PangolinScopeAuthorization
                 FALSE) AS "Value"
             """).SingleAsync(ct);
     }
+
+    public static Task<bool> IsAllowedAsync(AppDbContext db, HttpContext http,
+        string scope, CancellationToken ct) =>
+        http.User.Identity?.IsAuthenticated == true &&
+        http.Items["auth.identity"] is AuthIdentity identity
+            ? IsAllowedAsync(db, identity, scope, ct)
+            : Task.FromResult(false);
 
     // Admin account creation/promotion would inherit role grants. Restricted
     // administrators must never be able to delegate a broader administrator role.

@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using CastroFallas.MiniQuote.Api.Data;
 using CastroFallas.MiniQuote.Api.Models;
 using CastroFallas.MiniQuote.Api.Services.Realtime;
+using CastroFallas.MiniQuote.Api.Services;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
@@ -59,7 +60,7 @@ public static class InstagramReelEndpoints
             await updates.AdminsAsync("site-admin");
             await updates.PublicAsync("site");
             return Results.Ok(new { url, mediaId = slot.PublishedMediaId });
-        }).RequireAuthorization("admin");
+        }).RequireAuthorization("admin").RequirePangolinScope("pangolin.social.instagram.edit").RequirePangolinScope("pangolin.site.edit-draft").RequirePangolinScope("pangolin.site.publish");
 
         return app;
     }
