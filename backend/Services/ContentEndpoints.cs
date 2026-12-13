@@ -102,7 +102,7 @@ public static class ContentEndpoints
             Results.Ok(await db.ManagedComments.AsNoTracking()
                 .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
                 .Select(x => new { x.Id, x.Author, x.Section, x.Message, x.Published })
-                .ToListAsync(ct)));
+                .ToListAsync(ct))).RequirePangolinScope("pangolin.comments.view");
 
         admin.MapPost("/comments", async (SaveCommentRequest input, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
         {
@@ -115,7 +115,7 @@ public static class ContentEndpoints
             await updates.AdminsAsync("comments-admin");
             if (comment.Published) await updates.PublicAsync("comments");
             return Results.Created($"/api/admin/content/comments/{comment.Id}", CommentView(comment));
-        });
+        }).RequirePangolinScope("pangolin.comments.create");
 
         admin.MapPut("/comments/{id:guid}", async (Guid id, SaveCommentRequest input, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
         {
@@ -129,7 +129,7 @@ public static class ContentEndpoints
             await updates.AdminsAsync("comments-admin");
             if (wasPublished || comment.Published) await updates.PublicAsync("comments");
             return Results.Ok(CommentView(comment));
-        });
+        }).RequirePangolinScope("pangolin.comments.edit");
 
         admin.MapDelete("/comments/{id:guid}", async (Guid id, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
         {
@@ -140,13 +140,13 @@ public static class ContentEndpoints
             await updates.AdminsAsync("comments-admin");
             if (comment.Published) await updates.PublicAsync("comments");
             return Results.NoContent();
-        });
+        }).RequirePangolinScope("pangolin.comments.delete");
 
         admin.MapGet("/news", async (AppDbContext db, CancellationToken ct) =>
             Results.Ok(await db.ManagedNews.AsNoTracking()
                 .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
                 .Select(x => new { x.Id, x.Title, x.Category, x.Description, x.Body, x.Image, x.Published, x.Author, x.PublishedAt, x.ExpiresAt, x.Slug, x.ContentModifiedAt })
-                .ToListAsync(ct)));
+                .ToListAsync(ct))).RequirePangolinScope("pangolin.news.view");
 
         admin.MapPost("/news", async (SaveNewsRequest input, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
         {
@@ -159,7 +159,7 @@ public static class ContentEndpoints
             await updates.AdminsAsync("news-admin");
             if (news.Published) await updates.PublicAsync("news");
             return Results.Created($"/api/admin/content/news/{news.Id}", NewsView(news));
-        });
+        }).RequirePangolinScope("pangolin.news.create");
 
         admin.MapPut("/news/{id:guid}", async (
             Guid id, SaveNewsRequest input, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
@@ -174,7 +174,7 @@ public static class ContentEndpoints
             await updates.AdminsAsync("news-admin");
             if (wasPublished || news.Published) await updates.PublicAsync("news");
             return Results.Ok(NewsView(news));
-        });
+        }).RequirePangolinScope("pangolin.news.edit");
 
         admin.MapDelete("/news/{id:guid}", async (Guid id, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
         {
@@ -185,17 +185,17 @@ public static class ContentEndpoints
             await updates.AdminsAsync("news-admin");
             if (news.Published) await updates.PublicAsync("news");
             return Results.NoContent();
-        });
+        }).RequirePangolinScope("pangolin.news.delete");
 
         // El editor conserva cargas Base64 de imágenes si esta instalación no usa S3.
         admin.MapGet("/media/storage-status", (ObjectStorageService storage) =>
-            Results.Ok(new { enabled = storage.Enabled }));
+            Results.Ok(new { enabled = storage.Enabled })).RequirePangolinScope("pangolin.media.view-storage-status");
 
         admin.MapGet("/media", async (AppDbContext db, CancellationToken ct) =>
             Results.Ok(await db.ManagedMedia.AsNoTracking()
                 .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
                 .Select(x => new { x.Id, x.Name, x.Kind, x.Src, x.ObjectKey, x.MimeType, x.SizeBytes })
-                .ToListAsync(ct)));
+                .ToListAsync(ct))).RequirePangolinScope("pangolin.media.view");
 
         admin.MapPost("/media", async (SaveMediaRequest input, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
         {
@@ -207,7 +207,7 @@ public static class ContentEndpoints
             await db.SaveChangesAsync(ct);
             await updates.AdminsAsync("media");
             return Results.Created($"/api/admin/content/media/{media.Id}", MediaView(media));
-        });
+        }).RequirePangolinScope("pangolin.media.create");
 
         admin.MapPut("/media/{id:guid}", async (
             Guid id, SaveMediaRequest input, AppDbContext db, ContentUpdatesPublisher updates, CancellationToken ct) =>
@@ -223,7 +223,7 @@ public static class ContentEndpoints
             await db.SaveChangesAsync(ct);
             await updates.AdminsAsync("media");
             return Results.Ok(MediaView(media));
-        });
+        }).RequirePangolinScope("pangolin.media.edit");
 
         admin.MapDelete("/media/{id:guid}", async (Guid id, AppDbContext db, ObjectStorageService storage, ILogger<ManagedMedia> logger, ContentUpdatesPublisher updates, CancellationToken ct) =>
         {
@@ -251,7 +251,7 @@ public static class ContentEndpoints
                     }
             }
             return Results.NoContent();
-        });
+        }).RequirePangolinScope("pangolin.media.delete");
     }
 
     private static string? ValidateComment(SaveCommentRequest x)
