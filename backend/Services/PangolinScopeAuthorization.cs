@@ -70,6 +70,21 @@ public static class PangolinScopeAuthorization
             """).SingleAsync(ct);
     }
 
+    public static async Task<string[]> GetAllowedScopesAsync(AppDbContext db, AuthIdentity identity, CancellationToken ct)
+    {
+        if (identity.Role != "admin") return [];
+        var granted = await db.Database.SqlQuery<string>($"""
+            SELECT COALESCE(g.scope_code, u.scope_code) AS "Value"
+            FROM (SELECT scope_code, enabled FROM pangolin_role_scope_grants
+                  WHERE role_code = {identity.Role}) g
+            FULL OUTER JOIN (SELECT scope_code, enabled FROM pangolin_user_scope_overrides
+                             WHERE usuario_id = {identity.UsuarioId}) u USING (scope_code)
+            WHERE COALESCE(u.enabled, g.enabled, FALSE)
+            """).ToListAsync(ct);
+        return granted.Where(s => Catalog.Contains(s, StringComparer.Ordinal))
+            .OrderBy(s => s, StringComparer.Ordinal).ToArray();
+    }
+
     public static Task<bool> IsAllowedAsync(AppDbContext db, HttpContext http,
         string scope, CancellationToken ct) =>
         http.User.Identity?.IsAuthenticated == true &&

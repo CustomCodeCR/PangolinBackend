@@ -547,11 +547,14 @@ app.MapPost("/api/auth/verify-otp", async (
     }
 }).RequireRateLimiting("auth");
 
-app.MapGet("/api/auth/me", async (AuthService auth, HttpContext http, CancellationToken ct) =>
+app.MapGet("/api/auth/me", async (AuthService auth, AppDbContext db, HttpContext http, CancellationToken ct) =>
 {
     http.Response.Headers.CacheControl = "no-store";
     var user = await auth.GetIdentityAsync(http, ct);
-    return user is null ? Results.Unauthorized() : Results.Ok(user);
+    if (user is null) return Results.Unauthorized();
+    var scopes = await PangolinScopeAuthorization.GetAllowedScopesAsync(db, user, ct);
+    return Results.Ok(new { user.UsuarioId, user.ClienteId, user.NombreCliente, user.Correo,
+        user.TipoAcceso, user.Role, user.AdminType, scopes });
 }).RequireAuthorization("registered");
 
 app.MapPost("/api/auth/logout", async (AuthService auth, HttpContext http, CancellationToken ct) =>

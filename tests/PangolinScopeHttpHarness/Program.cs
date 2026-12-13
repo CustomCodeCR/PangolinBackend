@@ -149,6 +149,9 @@ await using (var serviceScope = app.Services.CreateAsyncScope())
 {
     var db = serviceScope.ServiceProvider.GetRequiredService<AppDbContext>();
     var identity = new AuthIdentity(admin, Guid.Empty, "fixture", "fixture@example.test", "usuario", "admin", null);
+    var grants = await PangolinScopeAuthorization.GetAllowedScopesAsync(db, identity, default);
+    if (grants.Contains("pangolin.site.publish") || !grants.Contains("pangolin.site.edit-draft") || !grants.Contains("pangolin.itineraries.delete"))
+        throw new Exception("Effective self capability list mismatch.");
     if (await PangolinScopeAuthorization.CanManageAdministratorAsync(db, identity, null, default))
         throw new Exception("Restricted actor must not create an unrestricted administrator.");
     await Override(admin, "pangolin.site.publish", true);

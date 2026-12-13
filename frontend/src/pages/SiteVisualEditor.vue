@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ChevronDown } from '@lucide/vue'
-import { authState } from '../services/auth'
+import { authState, hasPangolinScope } from '../services/auth'
 import FieldDropdown from '../components/FieldDropdown.vue'
 import { subscribeToChanges } from '../services/realtime'
 import i18n from '../i18n'
@@ -41,6 +41,10 @@ const savingFacebook = ref(false)
 const facebookNotice = ref('')
 const facebookError = ref('')
 const isLiveAdmin = computed(() => authState.user?.role === 'administrador' && !authState.previewRole)
+const mayUpload = computed(() => hasPangolinScope('media.create') && hasPangolinScope('media.upload'))
+const mayPublish = computed(() => hasPangolinScope('site.edit-draft') && hasPangolinScope('site.publish'))
+const mayInstagram = computed(() => mayPublish.value && hasPangolinScope('social.instagram.edit'))
+const mayFacebook = computed(() => mayPublish.value && hasPangolinScope('social.facebook.edit'))
 const featuredVideoChoices = computed(() => media.value.filter(item =>
   item.kind === 'Video' && Boolean(item.objectKey) &&
   (item.mimeType === 'video/mp4' || item.mimeType === 'video/webm')
@@ -71,7 +75,7 @@ const defaultCopy = computed(() => selected.value.type === 'text' ? selected.val
 const defaultCopyEn = computed(() => selected.value.type === 'text' ? selected.value.originalEn ?? '' : '')
 
 function previewSrc(item: ManagedMedia): string {
-  return item.objectKey ? `/api/admin/content/media/${encodeURIComponent(item.id)}/file` : item.src
+  return item.objectKey ? (hasPangolinScope('media.view-file') ? `/api/admin/content/media/${encodeURIComponent(item.id)}/file` : '') : item.src
 }
 let selectionRevision = 0
 // A remote snapshot may finish after a local write or a newer remote read.
@@ -136,7 +140,7 @@ async function load() {
   } finally { loading.value = false }
 }
 async function saveFeaturedReel() {
-  if (!isLiveAdmin.value || savingFeaturedReel.value) return
+  if (!isLiveAdmin.value || !mayInstagram.value || savingFeaturedReel.value) return
   featuredReelError.value = ''
   featuredReelNotice.value = ''
   const url = featuredReel.value.trim()
@@ -184,7 +188,7 @@ async function uploadFeaturedReelVideo(event: Event) {
   if (!file) return
   featuredReelError.value = ''
   featuredReelNotice.value = ''
-  if (!isLiveAdmin.value || !storageEnabled.value) {
+  if (!isLiveAdmin.value || !mayUpload.value || !storageEnabled.value) {
     featuredReelError.value = 'La subida requiere una cuenta administradora y MinIO activo.'
     input.value = ''
     return
@@ -219,7 +223,7 @@ async function uploadFeaturedReelVideo(event: Event) {
 
 
 async function saveFacebookVideo() {
-  if (!isLiveAdmin.value || savingFacebook.value) return
+  if (!isLiveAdmin.value || !mayFacebook.value || savingFacebook.value) return
   facebookError.value = ''
   facebookNotice.value = ''
   const url = featuredFacebookUrl.value.trim()
@@ -261,7 +265,7 @@ async function uploadFacebookVideo(event: Event) {
   if (!file) return
   facebookError.value = ''
   facebookNotice.value = ''
-  if (!isLiveAdmin.value || !storageEnabled.value) {
+  if (!isLiveAdmin.value || !mayUpload.value || !storageEnabled.value) {
     facebookError.value = 'La subida requiere una cuenta administradora y MinIO activo.'
     input.value = ''
     return
@@ -315,7 +319,7 @@ async function writeDraft(key: string, draft: ReturnType<typeof draftSnapshot>) 
   rememberSlot(await res.json() as EditableSiteSlot, key)
 }
 async function saveDraft(): Promise<boolean> {
-  if (!isLiveAdmin.value || saving.value || loading.value) return false
+  if (!isLiveAdmin.value || !hasPangolinScope('site.edit-draft') || saving.value || loading.value) return false
   const slot = selected.value
   const draft = draftSnapshot(slot)
   invalidateRemoteReads()
@@ -330,7 +334,7 @@ async function saveDraft(): Promise<boolean> {
   } finally { saving.value = false }
 }
 async function publish() {
-  if (!isLiveAdmin.value || saving.value || loading.value) return
+  if (!isLiveAdmin.value || !mayPublish.value || saving.value || loading.value) return
   // Freeze both the target and the user's draft before the first await.
   // A location change or a remote refresh cannot redirect the POST.
   const slot = selected.value
@@ -352,7 +356,7 @@ async function publish() {
   finally { saving.value = false }
 }
 async function restore() {
-  if (!isLiveAdmin.value || saving.value || loading.value) return
+  if (!isLiveAdmin.value || !hasPangolinScope('site.restore') || saving.value || loading.value) return
   const slot = selected.value
   const revision = selectionRevision
   if (!window.confirm('¿Restaurar el contenido original de esta ubicación en la web pública?')) return
@@ -372,7 +376,7 @@ async function restore() {
 async function upload(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
-  if (!file || !isLiveAdmin.value || !storageEnabled.value || saving.value || loading.value) return
+  if (!file || !isLiveAdmin.value || !mayUpload.value || !storageEnabled.value || saving.value || loading.value) return
   const slot = selected.value
   const revision = selectionRevision
   error.value = ''; notice.value = ''
@@ -457,7 +461,7 @@ onMounted(load)
       <form class="visual-editor__featured-reel-form" @submit.prevent="saveFeaturedReel">
         <label for="featured-reel-link">Enlace del Reel
           <input id="featured-reel-link" v-model.trim="featuredReel" type="url" inputmode="url"
-            :disabled="!isLiveAdmin || loading || savingFeaturedReel" maxlength="512"
+            :disabled="!isLiveAdmin || !mayInstagram || loading || savingFeaturedReel" maxlength="512"
             placeholder="https://www.instagram.com/reel/..." autocomplete="off" />
         </label>
         <div class="visual-editor__featured-video-field">
@@ -465,7 +469,7 @@ onMounted(load)
             <label>Video original para pantalla completa (opcional)</label>
             <FieldDropdown v-model="featuredReelMediaId"
               aria-label="Video original para el Reel destacado"
-              :disabled="!isLiveAdmin || loading || savingFeaturedReel"
+              :disabled="!isLiveAdmin || !mayInstagram || loading || savingFeaturedReel"
               :options="[
                 {value:'', label:'Solo enlace (intentará reproductor oficial de Instagram)'},
                 ...featuredVideoChoices.map(item => ({value:item.id, label:item.name}))
@@ -474,18 +478,18 @@ onMounted(load)
           <label v-if="storageEnabled" for="featured-reel-upload">
             O subir un MP4/WebM de la empresa (máximo 20 MB)
             <input id="featured-reel-upload" type="file" accept="video/mp4,video/webm"
-              :disabled="!isLiveAdmin || loading || savingFeaturedReel" @change="uploadFeaturedReelVideo" />
+              :disabled="!isLiveAdmin || !mayInstagram || loading || savingFeaturedReel || !mayUpload" @change="uploadFeaturedReelVideo" />
           </label>
           <p v-else class="visual-editor__hint">Con solo el enlace, la web intentará el reproductor oficial de Instagram. Si Instagram lo bloquea, aparecerá un enlace externo. Para reproducir de forma más fiable, asociá un video original autorizado mediante MinIO.</p>
-          <video v-if="selectedFeaturedVideo" class="visual-editor__featured-video-preview"
+          <video v-if="selectedFeaturedVideo && hasPangolinScope('media.view-file')" class="visual-editor__featured-video-preview"
             :key="selectedFeaturedVideo.id" :src="`/api/admin/content/media/${selectedFeaturedVideo.id}/file`"
             controls muted playsinline preload="metadata" aria-label="Vista previa del video original" />
         </div>
         <div class="visual-editor__featured-reel-actions">
           <button class="visual-editor__button visual-editor__publish" type="submit"
-            :disabled="!isLiveAdmin || loading || savingFeaturedReel">{{ savingFeaturedReel ? 'Guardando…' : 'Guardar y mostrar Reel' }}</button>
+            :disabled="!isLiveAdmin || !mayInstagram || loading || savingFeaturedReel">{{ savingFeaturedReel ? 'Guardando…' : 'Guardar y mostrar Reel' }}</button>
           <button class="visual-editor__button visual-editor__reset" type="button"
-            :disabled="!isLiveAdmin || loading || savingFeaturedReel || !publishedReel" @click="removeFeaturedReel">Quitar Reel</button>
+            :disabled="!isLiveAdmin || !mayInstagram || loading || savingFeaturedReel || !publishedReel" @click="removeFeaturedReel">Quitar Reel</button>
         </div>
       </form>
       <p v-if="featuredReelError" class="visual-editor__error" role="alert">{{ featuredReelError }}</p>
@@ -501,14 +505,14 @@ onMounted(load)
         <label for="featured-facebook-link">Enlace del video o Reel de Facebook
           <input id="featured-facebook-link" v-model.trim="featuredFacebookUrl" type="url"
             inputmode="url" autocomplete="off" maxlength="512"
-            :disabled="!isLiveAdmin || loading || savingFacebook"
+            :disabled="!isLiveAdmin || !mayFacebook || loading || savingFacebook"
             placeholder="https://www.facebook.com/reel/..." />
         </label>
         <div class="visual-editor__featured-video-field">
           <div class="visual-editor__featured-video-selector">
             <label>Video original para pantalla completa (opcional)</label>
             <FieldDropdown v-model="featuredFacebookMediaId" aria-label="Video original de Facebook"
-              :disabled="!isLiveAdmin || loading || savingFacebook"
+              :disabled="!isLiveAdmin || !mayFacebook || loading || savingFacebook"
               :options="[
                 { value:'', label:'Solo enlace público (reproductor de Facebook)' },
                 ...featuredVideoChoices.map(item => ({value:item.id,label:item.name}))
@@ -517,19 +521,19 @@ onMounted(load)
           <label v-if="storageEnabled" for="featured-facebook-upload">
             O subir un MP4/WebM de la empresa (máximo 20 MB)
             <input id="featured-facebook-upload" type="file" accept="video/mp4,video/webm"
-              :disabled="!isLiveAdmin || loading || savingFacebook" @change="uploadFacebookVideo" />
+              :disabled="!isLiveAdmin || !mayFacebook || loading || savingFacebook || !mayUpload" @change="uploadFacebookVideo" />
           </label>
           <p v-else class="visual-editor__hint">Para subir un archivo original necesitás MinIO activo. También podés usar el enlace público.</p>
-          <video v-if="selectedFacebookVideo" class="visual-editor__featured-video-preview"
+          <video v-if="selectedFacebookVideo && hasPangolinScope('media.view-file')" class="visual-editor__featured-video-preview"
             :key="selectedFacebookVideo.id"
             :src="`/api/admin/content/media/${selectedFacebookVideo.id}/file`"
             controls muted playsinline preload="metadata" aria-label="Vista previa del video de Facebook" />
         </div>
         <div class="visual-editor__featured-reel-actions">
           <button class="visual-editor__button visual-editor__publish" type="submit"
-            :disabled="!isLiveAdmin || loading || savingFacebook">{{ savingFacebook ? 'Guardando…' : 'Guardar y mostrar Facebook' }}</button>
+            :disabled="!isLiveAdmin || !mayFacebook || loading || savingFacebook">{{ savingFacebook ? 'Guardando…' : 'Guardar y mostrar Facebook' }}</button>
           <button class="visual-editor__button visual-editor__reset" type="button"
-            :disabled="!isLiveAdmin || loading || savingFacebook || !publishedFacebookUrl"
+            :disabled="!isLiveAdmin || !mayFacebook || loading || savingFacebook || !publishedFacebookUrl"
             @click="removeFacebookVideo">Quitar video</button>
         </div>
       </form>
@@ -608,15 +612,15 @@ onMounted(load)
               ]" />
             </div>
             <label v-if="storageEnabled">O subir un archivo nuevo (imagen o video)
-              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" @change="upload" :disabled="saving" />
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm" @change="upload" :disabled="saving || !mayUpload" />
             </label>
             <p v-else class="visual-editor__hint">Para subir archivos originales activá MinIO. Podés reutilizar los archivos de imagen de la biblioteca actual.</p>
             <p class="visual-editor__hint">El cambio afecta únicamente a «{{ selected.label }}». La misma imagen en otras secciones no se modifica.</p>
           </template>
           <div class="visual-editor__actions">
-            <button type="button" class="visual-editor__button" :disabled="!isLiveAdmin || saving" @click="saveDraft">Guardar borrador</button>
-            <button type="button" class="visual-editor__button visual-editor__publish" :disabled="!isLiveAdmin || saving" @click="publish">Publicar</button>
-            <button type="button" class="visual-editor__button visual-editor__reset" :disabled="!isLiveAdmin || saving" @click="restore">Restaurar original</button>
+            <button type="button" class="visual-editor__button" :disabled="!isLiveAdmin || saving || !hasPangolinScope('site.edit-draft')" @click="saveDraft">Guardar borrador</button>
+            <button type="button" class="visual-editor__button visual-editor__publish" :disabled="!isLiveAdmin || saving || !mayPublish" @click="publish">Publicar</button>
+            <button type="button" class="visual-editor__button visual-editor__reset" :disabled="!isLiveAdmin || saving || !hasPangolinScope('site.restore')" @click="restore">Restaurar original</button>
           </div>
           <small class="visual-editor__hint">Los borradores no se muestran al público. «Restaurar original» revierte al contenido incluido en el código, sin eliminar archivos de MinIO.</small>
         </div>

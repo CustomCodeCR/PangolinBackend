@@ -11,7 +11,7 @@ import NewsRichTextEditor from '../components/NewsRichTextEditor.vue'
 import OfficialQuoteAdmin from './OfficialQuoteAdmin.vue'
 const officialQuotesEnabled = import.meta.env.VITE_OFFICIAL_QUOTES_ENABLED === 'true'
 import { subscribeToChanges } from '../services/realtime'
-import { authState, refreshSession } from '../services/auth'
+import { authState, refreshSession, hasPangolinScope } from '../services/auth'
 import { deleteManaged, newManagedId, readManagedComments, readManagedItineraries, readManagedMedia, readManagedNews, saveManaged, type ManagedComment, type ManagedItinerary, type ManagedMedia, type ManagedNews } from '../adminContent'
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
@@ -76,6 +76,17 @@ onUnmounted(clearNewsUploadPreview)
 const storageMode = ref<'checking' | 's3' | 'legacy' | 'error'>('checking')
 const currentList = computed(() => section.value === 'itineraries' ? itineraries.value : section.value === 'news' ? news.value : section.value === 'comments' ? comments.value : media.value)
 
+function allowed(scope: string) { return !isLiveAdmin.value || hasPangolinScope(scope) }
+function mayWrite(kind: string, action: string, published = false) {
+  return allowed(kind + '.' + action) && (!published || allowed(kind + '.publish'))
+}
+function isPublished(entry: unknown): boolean {
+  return Boolean(entry && typeof entry === 'object' && 'published' in entry && entry.published)
+}
+function maySave(kind: string, published = false) {
+  const original = currentList.value.find(x => x.id === editingId.value)
+  return mayWrite(kind, editingId.value ? 'edit' : 'create', published || isPublished(original))
+}
 function emptyNews(): ManagedNews { return { id: '', title: '', category: 'LOGÍSTICA', description: '', body: '', image: '', published: false, author: '', publishedAt: new Date().toISOString().slice(0,10), expiresAt: null } }
 function emptyItinerary(): ManagedItinerary { return { id: '', origin: '', destination: '', transport: '', departure: '', arrival: '', status: 'Programado', closing: '', modality: '', carrier: '', vessel: '', voyage: '' } }
 function emptyComment(): ManagedComment { return { id: '', author: '', section: '', message: '', published: false } }
@@ -84,7 +95,7 @@ function reload() { itineraries.value = readManagedItineraries(); news.value = r
 
 // The official quote count comes from the protected admin API, not from a local placeholder.
 async function loadQuotesTotal() {
-  if (!officialQuotesEnabled || !isLiveAdmin.value) return
+  if (!officialQuotesEnabled || !isLiveAdmin.value || !allowed('quotes.view')) return
   try {
     const response = await fetch('/api/admin/quotes/official?page=1', { credentials: 'same-origin', cache: 'no-store' })
     if (!response.ok) return
@@ -99,6 +110,7 @@ async function loadQuotesTotal() {
 
 async function loadNews() {
   if (!isLiveAdmin.value) { news.value = readManagedNews(); return }
+  if (!allowed('news.view')) { news.value = []; return }
   try {
     const response = await fetch('/api/admin/content/news', { credentials: 'same-origin', cache: 'no-store' })
     if (!response.ok) throw new Error(`No se pudieron cargar las noticias (HTTP ${response.status}).`)
@@ -109,6 +121,7 @@ async function loadNews() {
 }
 async function loadComments() {
   if (!isLiveAdmin.value) { comments.value = readManagedComments(); return }
+  if (!allowed('comments.view')) { comments.value = []; return }
   try {
     const response = await fetch('/api/admin/content/comments', { credentials: 'same-origin', cache: 'no-store' })
     if (!response.ok) throw new Error(`No se pudieron cargar los comentarios (HTTP ${response.status}).`)
@@ -119,6 +132,7 @@ async function loadComments() {
 }
 async function loadMedia() {
   if (!isLiveAdmin.value) { media.value = readManagedMedia(); return }
+  if (!allowed('media.view')) { media.value = []; return }
   try {
     const response = await fetch('/api/admin/content/media', { credentials: 'same-origin', cache: 'no-store' })
     if (!response.ok) throw new Error(`No se pudo cargar multimedia (HTTP ${response.status}).`)
@@ -128,6 +142,7 @@ async function loadMedia() {
   } catch (cause) { notice.value = cause instanceof Error ? cause.message : 'Error consultando multimedia.' }
 }
 async function checkStorageMode() {
+  if (!allowed('media.view-storage-status')) { storageMode.value = 'error'; return }
   try {
     const response = await fetch('/api/admin/content/media/storage-status', { credentials: 'same-origin', cache: 'no-store' })
     if (!response.ok) throw new Error('No se puede verificar el almacenamiento multimedia.')
@@ -351,6 +366,7 @@ function startNew() {
   if (section.value === 'comments') commentForm.value = emptyComment()
 }
 async function edit(entry: ManagedItinerary | ManagedNews | ManagedMedia | ManagedComment) {
+  if (!mayWrite(section.value, 'edit', isPublished(entry))) return
   mediaUploadFile.value = null
   newsUploadFile.value = null
   clearNewsUploadPreview()
@@ -378,6 +394,7 @@ async function edit(entry: ManagedItinerary | ManagedNews | ManagedMedia | Manag
   document.querySelector('.manager-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 async function submitItinerary() {
+  if (!maySave('itineraries')) return
   const form = { ...itineraryForm.value }
   if (!itineraryTransport.value) {
     notice.value = 'Primero seleccioná el tipo de transporte.'
@@ -424,6 +441,7 @@ async function submitItinerary() {
 }
 
 async function uploadToS3(file: File, kind: string, name: string): Promise<ManagedMedia> {
+  if (!allowed('media.upload') || !allowed('media.create')) throw new Error('No tenés permiso para subir archivos.')
   const data = new FormData()
   data.append('file', file)
   data.append('kind', kind)
@@ -439,16 +457,17 @@ async function uploadToS3(file: File, kind: string, name: string): Promise<Manag
 }
 
 function mediaPreviewSrc(item: ManagedMedia): string {
-  return item.objectKey ? `/api/admin/content/media/${encodeURIComponent(item.id)}/file` : item.src
+  return item.objectKey ? (allowed('media.view-file') ? `/api/admin/content/media/${encodeURIComponent(item.id)}/file` : '') : item.src
 }
 function newsPreviewSrc(item: ManagedNews): string {
   // Los borradores pueden usar imágenes privadas de S3; el administrador sí puede verlas.
   const match = new RegExp("^/api/content/media/([0-9a-f-]{36})/file$", "i").exec(item.image)
-  return match ? `/api/admin/content/media/${match[1]}/file` : item.image
+  return match ? (allowed('media.view-file') ? `/api/admin/content/media/${match[1]}/file` : '') : item.image
 }
 const newsPreviewImage = computed(() => newsUploadPreviewUrl.value || newsPreviewSrc(newsForm.value))
 
 async function submitNews() {
+  if (!maySave('news', newsForm.value.published)) return
   const isPublishing = newsForm.value.published
   const isExpired = Boolean(newsExpirationMode.value === 'scheduled' && newsForm.value.expiresAt &&
     Date.parse(`${newsForm.value.expiresAt}T00:00:00-06:00`) <= Date.now())
@@ -488,6 +507,7 @@ async function submitNews() {
   }
 }
 async function submitMedia() {
+  if (!maySave('media')) return
   if (!isLiveAdmin.value) {
     const item = { ...mediaForm.value, id: editingId.value ?? newManagedId() }
     saveManaged('media', item); reload(); notice.value = 'Multimedia de previsualización, solo en este navegador.'; startNew(); return
@@ -519,6 +539,7 @@ async function submitMedia() {
   } catch (cause) { notice.value = cause instanceof Error ? cause.message : 'No se pudo guardar multimedia.' }
 }
 async function submitComment() {
+  if (!maySave('comments', commentForm.value.published)) return
   const item = { ...commentForm.value, author: commentForm.value.author.trim(), message: commentForm.value.message.trim(), section: commentForm.value.section.trim() }
   if (!item.author || !item.message) { notice.value = 'Completa el autor y el comentario.'; return }
   if (!isLiveAdmin.value) {
@@ -543,6 +564,7 @@ async function submitComment() {
   } catch (cause) { notice.value = cause instanceof Error ? cause.message : 'No se pudo guardar el comentario.' }
 }
 async function remove(id: string) {
+  if (!mayWrite(section.value, 'delete', isPublished(currentList.value.find(x => x.id === id)))) return
   if (!window.confirm('¿Eliminar este registro? Esta acción no se puede deshacer.')) return
   if (section.value === 'itineraries' && isLiveAdmin.value) {
     notice.value = ''
@@ -714,7 +736,7 @@ function useMediaForNews(item: ManagedMedia) {
             <div class="manager-select-field"><label>{{ en ? 'Status' : 'Estado' }}</label><FieldDropdown v-model="itineraryForm.status" :aria-label="en ? 'Status' : 'Estado'" :options="['Programado','En tránsito','Completado','Demorado'].map(value => ({value,label:displayManagedStatus(value)}))" /></div>
             <div class="manager-form-row"><label>Salida (ETD)<input v-model="itineraryForm.departure" type="date" :required="isLiveAdmin" /></label><label>Llegada (ETA)<input v-model="itineraryForm.arrival" type="date" :required="isLiveAdmin" /></label></div>
             <label>Closing (opcional)<input v-model="itineraryForm.closing" type="date" /></label><div class="manager-select-field"><label>Modalidad</label><FieldDropdown :model-value="itineraryForm.modality ?? ''" @update:model-value="value => itineraryForm.modality = value" aria-label="Modalidad"  :disabled="!itineraryTransport" :options="[{value:'',label:en ? 'Select transport first' : 'Elegí transporte primero'}, ...(itineraryForm.transport === 'Terrestre' ? ['LTL'] : itineraryForm.transport === 'Marítimo' ? ['FCL', 'LCL'] : []).map(value => ({value,label:value}))]" /></div><div class="manager-form-row"><label>Transportista (opcional)<input v-model="itineraryForm.carrier" maxlength="150" /></label><label>Buque (opcional)<input v-model="itineraryForm.vessel" maxlength="150" /></label></div><label>Viaje (opcional)<input v-model="itineraryForm.voyage" maxlength="50" /></label>
-            <button class="manager-submit" :disabled="!itineraryTransport || adminLocationsLoading">{{ editingId ? 'Guardar cambios' : 'Agregar itinerario' }}</button>
+            <button class="manager-submit"  :disabled="!itineraryTransport || adminLocationsLoading || !maySave('itineraries')">{{ editingId ? 'Guardar cambios' : 'Agregar itinerario' }}</button>
           </form>
           <form v-else-if="section === 'news'" @submit.prevent="submitNews">
             <label>Título<input v-model="newsForm.title" required maxlength="160" placeholder="Título de la noticia" /></label>
@@ -722,22 +744,22 @@ function useMediaForNews(item: ManagedMedia) {
             <div class="manager-form-row"><label>Autor<input v-model.trim="newsForm.author" maxlength="160" placeholder="Nombre del autor" /></label><label>Fecha de publicación<input v-model="newsForm.publishedAt" type="date" /></label></div>
             <label>Resumen (visible en tarjetas)<textarea v-model="newsForm.description" required maxlength="1200" rows="3" placeholder="Resumen breve de la noticia" /></label>
             <div class="manager-rich-news-field"><label>Contenido completo</label><NewsRichTextEditor :model-value="newsForm.body ?? ''" :preview-image="newsPreviewImage" :preview-title="newsForm.title" :preview-category="newsForm.category" :preview-description="newsForm.description" :preview-author="newsForm.author" @update:model-value="value => newsForm.body = value" /></div>
-            <label>Imagen ({{ storageMode === 's3' ? 'MinIO' : 'archivo local' }})<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" @change="selectFile($event, 'news')" /></label>
+            <label>Imagen ({{ storageMode === 's3' ? 'MinIO' : 'archivo local' }})<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" :disabled="storageMode === 's3' && (!allowed('media.upload') || !allowed('media.create'))" @change="selectFile($event, 'news')" /></label>
             <p v-if="newsUploadFile" class="manager-publication-hint">Imagen seleccionada: {{ newsUploadFile.name }}. Se subirá a MinIO al guardar.</p>
             <label>o URL de imagen<input v-model="newsForm.image" placeholder="/images/mi-imagen.webp" /></label>
             <div class="manager-select-field"><label>Caducidad de la noticia</label><FieldDropdown :model-value="newsExpirationMode" aria-label="Caducidad de noticia" :options="[{value:'permanent',label:'Permanente (hasta quitarla)'},{value:'scheduled',label:'Caducar en una fecha'}]" @update:model-value="value => { newsExpirationMode = value === 'scheduled' ? 'scheduled' : 'permanent'; newsForm.expiresAt = newsExpirationMode === 'scheduled' ? (newsForm.expiresAt || new Date(Date.now() + 86400000).toISOString().slice(0,10)) : null }" /></div>
              <label v-if="newsExpirationMode === 'scheduled'">Fecha de caducidad<input v-model="newsForm.expiresAt" type="date" required /></label>
-             <div class="manager-select-field"><label>Estado de publicación</label><FieldDropdown :model-value="String(newsForm.published)" aria-label="Estado de publicación de noticia" :options="[{value:'false',label:'Borrador (solo administradores)'},{value:'true',label:'Publicada (visible en la web)'}]" @update:model-value="value => newsForm.published = value === 'true'" /></div>
+             <div class="manager-select-field"><label>Estado de publicación</label><FieldDropdown :model-value="String(newsForm.published)" aria-label="Estado de publicación de noticia" :disabled="!allowed('news.publish')" :options="[{value:'false',label:'Borrador (solo administradores)'},{value:'true',label:'Publicada (visible en la web)'}]" @update:model-value="value => newsForm.published = value === 'true'" /></div>
             <p class="manager-publication-hint" role="status">{{ newsForm.published ? 'Esta noticia aparecerá en la web al guardar los cambios.' : 'Este borrador no aparecerá en la web pública.' }}</p>
-            <button class="manager-submit">{{ editingId ? 'Guardar cambios' : 'Agregar noticia' }}</button>
+            <button class="manager-submit" :disabled="!maySave('news', newsForm.published)">{{ editingId ? 'Guardar cambios' : 'Agregar noticia' }}</button>
           </form>
           <form v-else-if="section === 'comments'" @submit.prevent="submitComment">
             <label>Autor<input v-model.trim="commentForm.author" required maxlength="100" /></label>
             <label>Sección<input v-model.trim="commentForm.section" maxlength="100" placeholder="Principal, servicios..." /></label>
             <label>Comentario<textarea v-model.trim="commentForm.message" required maxlength="1200" rows="5" /></label>
-            <div class="manager-select-field"><label>Estado de publicación</label><FieldDropdown :model-value="String(commentForm.published)" aria-label="Estado de publicación de comentario" :options="[{value:'false',label:'Borrador (solo administradores)'},{value:'true',label:'Publicado (visible en la web)'}]" @update:model-value="value => commentForm.published = value === 'true'" /></div>
+            <div class="manager-select-field"><label>Estado de publicación</label><FieldDropdown :model-value="String(commentForm.published)" aria-label="Estado de publicación de comentario" :disabled="!allowed('comments.publish')" :options="[{value:'false',label:'Borrador (solo administradores)'},{value:'true',label:'Publicado (visible en la web)'}]" @update:model-value="value => commentForm.published = value === 'true'" /></div>
             <p class="manager-publication-hint" role="status">{{ commentForm.published ? 'El comentario aparecerá en la web al guardar.' : 'El borrador no aparecerá en la web pública.' }}</p>
-            <button class="manager-submit">{{ editingId ? 'Guardar cambios' : 'Agregar comentario' }}</button>
+            <button class="manager-submit" :disabled="!maySave('comments', commentForm.published)">{{ editingId ? 'Guardar cambios' : 'Agregar comentario' }}</button>
           </form>
           <form v-else @submit.prevent="submitMedia">
             <label>Nombre<input v-model="mediaForm.name" required maxlength="200" placeholder="Imagen de puerto" /></label>
@@ -749,7 +771,7 @@ function useMediaForNews(item: ManagedMedia) {
 ]" /></div>
             <label v-if="(mediaForm.kind === 'Imagen' || storageMode === 's3') && !editingId">
               Seleccionar archivo ({{ storageMode === 's3' ? 'MinIO' : 'imagen local' }})
-              <input type="file" :accept="mediaForm.kind === 'Imagen' ? 'image/png,image/jpeg,image/webp,image/gif' : mediaForm.kind === 'Video' ? 'video/mp4,video/webm' : 'application/pdf'" @change="selectFile($event, 'media')" />
+              <input type="file" :accept="mediaForm.kind === 'Imagen' ? 'image/png,image/jpeg,image/webp,image/gif' : mediaForm.kind === 'Video' ? 'video/mp4,video/webm' : 'application/pdf'" :disabled="storageMode === 's3' && (!allowed('media.upload') || !allowed('media.create'))" @change="selectFile($event, 'media')" />
             </label>
             <p v-if="storageMode === 'legacy' && isLiveAdmin" class="manager-publication-hint">Sin MinIO: las imágenes pequeñas siguen guardándose en PostgreSQL. Los videos y PDF se registran por enlace HTTPS.</p>
             <p v-if="mediaUploadFile" class="manager-publication-hint">Archivo seleccionado: {{ mediaUploadFile.name }} ({{ (mediaUploadFile.size / 1048576).toFixed(2) }} MB). Se almacenará en MinIO.</p>
@@ -760,12 +782,12 @@ function useMediaForNews(item: ManagedMedia) {
             <p v-if="mediaForm.kind.includes('(enlace)')" class="manager-publication-hint">Los enlaces externos se registran en PostgreSQL; los archivos subidos se almacenan en MinIO.</p>
             <p v-if="editingId && mediaForm.objectKey" class="manager-publication-hint">Este archivo está en S3; para reemplazarlo primero subí uno nuevo.</p>
             <img v-if="!mediaUploadFile && mediaForm.src && mediaForm.kind === 'Imagen'" class="manager-image-preview" :src="mediaPreviewSrc(mediaForm)" alt="Vista previa" />
-            <button class="manager-submit">{{ editingId ? 'Guardar cambios' : 'Agregar archivo' }}</button>
+            <button class="manager-submit" :disabled="!maySave('media')">{{ editingId ? 'Guardar cambios' : 'Agregar archivo' }}</button>
           </form>
           <p v-if="notice" class="manager-feedback" role="status">{{ notice }}</p>
         </section>
         <section class="manager-list">
-          <header><div><p class="manager-eyebrow">REGISTROS GUARDADOS</p><h2>{{ currentList.length }} elementos</h2></div><button class="manager-add" @click="startNew">＋ Nuevo</button></header>
+          <header><div><p class="manager-eyebrow">REGISTROS GUARDADOS</p><h2>{{ currentList.length }} elementos</h2></div><button class="manager-add" :disabled="!allowed(section + '.create')" @click="startNew">＋ Nuevo</button></header>
           <p v-if="currentList.length === 0" class="manager-empty">Todavía no hay elementos. Completa el formulario para agregar el primero.</p>
           <article v-for="entry in currentList" :key="entry.id" class="manager-item">
             <img v-if="section === 'news' && (entry as ManagedNews).image" :src="newsPreviewSrc(entry as ManagedNews)" alt="" />
@@ -780,7 +802,7 @@ function useMediaForNews(item: ManagedMedia) {
               <small v-else-if="section === 'comments'">{{ (entry as ManagedComment).section || 'General' }} · <strong :class="(entry as ManagedComment).published ? 'manager-status-published' : 'manager-status-draft'">{{ (entry as ManagedComment).published ? 'Publicado en la web' : 'Borrador privado' }}</strong> · {{ (entry as ManagedComment).message }}</small>
               <small v-else>{{ (entry as ManagedMedia).kind }}</small>
             </div>
-            <div class="manager-item-actions"><button aria-label="Editar" title="Editar" @click="edit(entry)"><IconSymbol glyph="pencil" :size="17" /></button><button aria-label="Eliminar" title="Eliminar" @click="remove(entry.id)"><IconSymbol glyph="trash" :size="17" /></button><button v-if="section === 'media' && (entry as ManagedMedia).kind === 'Imagen'" aria-label="Usar imagen en noticia" title="Usar en noticia" @click="useMediaForNews(entry as ManagedMedia)"><IconSymbol glyph="↗" :size="17" /></button></div>
+            <div class="manager-item-actions"><button aria-label="Editar" title="Editar" :disabled="!mayWrite(section, 'edit', isPublished(entry))" @click="edit(entry)"><IconSymbol glyph="pencil" :size="17" /></button><button aria-label="Eliminar" title="Eliminar" :disabled="!mayWrite(section, 'delete', isPublished(entry))" @click="remove(entry.id)"><IconSymbol glyph="trash" :size="17" /></button><button v-if="section === 'media' && (entry as ManagedMedia).kind === 'Imagen'" aria-label="Usar imagen en noticia" title="Usar en noticia" @click="useMediaForNews(entry as ManagedMedia)"><IconSymbol glyph="↗" :size="17" /></button></div>
           </article>
         </section>
         </template>

@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.1] - 2026-12-13 (candidate batch 60)
+
+- Expose effective self scopes from the existing authenticated session endpoint; gate CMS editor actions and private previews using server permissions. Preserve API-side enforcement and existing component styles.
+- Version bundled Vue frontend 1.2.0; extend CI fixture for effective self capabilities. Full independent editor view loading, actual-route and realtime tests pending.
+
 ## [1.4.0] - 2026-12-13 (candidate batch 60)
 
 - Add nine endpoint-specific scopes for binary media, WebP maintenance, social publication and private Dhole catalog previews.

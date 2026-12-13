@@ -8,6 +8,7 @@ export interface AuthUser {
   correo: string
   nombre?: string
   role: AppRole
+  scopes?: string[]
 }
 
 export const authState = reactive({
@@ -41,7 +42,8 @@ function parseUser(payload: unknown): AuthUser | null {
     ...(typeof id === 'string' || typeof id === 'number' ? { id: String(id) } : {}),
     correo,
     ...(typeof nombre === 'string' ? { nombre } : {}),
-    role
+    role,
+    scopes: Array.isArray(candidate.scopes) ? candidate.scopes.filter((s): s is string => typeof s === 'string') : []
   }
 }
 
@@ -71,6 +73,10 @@ export function refreshSession(): Promise<AuthUser | null> {
     return authState.user
   })()
   return refreshPromise.finally(() => { refreshPromise = null })
+}
+
+export function hasPangolinScope(scope: string): boolean {
+  return authState.user?.role === 'administrador' && !authState.previewRole && authState.user.scopes?.includes('pangolin.' + scope) === true
 }
 
 export function currentRole(): AppRole {
