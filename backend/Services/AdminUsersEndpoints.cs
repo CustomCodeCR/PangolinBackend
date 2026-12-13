@@ -18,7 +18,7 @@ public static class AdminUsersEndpoints
     {
         var group = app.MapGroup("/api/admin/users").RequireAuthorization("admin");
 
-        group.MapGet("", async (AppDbContext db, int? page, int? pageSize, CancellationToken ct) =>
+        group.MapGet("", async (AppDbContext db, HttpContext http, int? page, int? pageSize, CancellationToken ct) =>
         {
             var currentPage = page ?? 1;
             var size = pageSize ?? 50;
@@ -39,8 +39,16 @@ public static class AdminUsersEndpoints
                     createdAt = u.CreatedAt
                 })
                 .ToListAsync(ct);
+            if (http.Items["auth.identity"] is not AuthIdentity actor) return Results.Unauthorized();
+            var canCreate = await PangolinScopeAuthorization.IsAllowedAsync(db, actor, "pangolin.users.create", ct);
+            var canEdit = await PangolinScopeAuthorization.IsAllowedAsync(db, actor, "pangolin.users.edit", ct);
+            var canDelete = await PangolinScopeAuthorization.IsAllowedAsync(db, actor, "pangolin.users.delete", ct);
+            var canManageAdmins = (canCreate || canEdit || canDelete) &&
+                await PangolinScopeAuthorization.CanManageAdministratorAsync(db, actor, null, ct);
+            http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(new
             {
+                permissions = new { canCreate, canEdit, canDelete, canManageAdmins },
                 users = items,
                 total,
                 page = currentPage,

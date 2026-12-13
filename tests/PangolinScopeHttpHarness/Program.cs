@@ -52,6 +52,10 @@ app.UseAuthorization();
 foreach (var scope in PangolinScopeAuthorization.Catalog)
     app.MapGet("/fixture/" + scope, () => Results.Ok())
         .RequireAuthorization("admin").RequirePangolinScope(scope);
+app.MapGet("/fixture/purge-alias", () => Results.Ok())
+    .RequireAuthorization("admin")
+    .RequirePangolinScope("pangolin.quotes.purge-archived")
+    .RequirePangolinScope("pangolin.quotes.purge");
 await app.StartAsync();
 using var client = app.GetTestClient();
 async Task Expect(string scope, string? actor, HttpStatusCode expected)
@@ -86,7 +90,12 @@ async Task Override(Guid user, string scope, bool enabled)
 await Override(admin, "pangolin.quotes.purge", false);
 await Expect("pangolin.quotes.purge", "admin", HttpStatusCode.Forbidden);
 await Expect("pangolin.quotes.purge-archived", "admin", HttpStatusCode.OK);
+await Expect("purge-alias", "admin", HttpStatusCode.Forbidden);
 await Override(admin, "pangolin.quotes.purge", true);
+await Expect("purge-alias", "admin", HttpStatusCode.OK);
+await Override(admin, "pangolin.quotes.purge-archived", false);
+await Expect("purge-alias", "admin", HttpStatusCode.Forbidden);
+await Override(admin, "pangolin.quotes.purge-archived", true);
 await Override(admin, "pangolin.users.edit", false);
 await Expect("pangolin.users.edit", "admin", HttpStatusCode.Forbidden);
 await Expect("pangolin.users.create", "admin", HttpStatusCode.OK);

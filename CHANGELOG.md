@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.3.1] - 2026-12-13 (candidate batch 59)
+
+- Gate user administration controls using additive server capability flags and test both purge alias requirements in the disposable HTTP fixture.
+- Add frontend build validation to candidate CI.
+
 ## [1.3.0] - 2026-12-13 (candidate batch 59)
 
 - Add 13 independent user and official quote administrative endpoint scopes, preserving legacy approval, quote protections and session revocation.

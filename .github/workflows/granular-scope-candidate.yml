@@ -37,3 +37,17 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet build backend/CastroFallas.MiniQuote.Api.csproj --configuration Release
       - run: dotnet run --project tests/PangolinScopeHttpHarness/PangolinScopeHttpHarness.csproj --configuration Release
+  frontend-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
