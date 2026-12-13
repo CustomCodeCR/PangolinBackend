@@ -640,11 +640,20 @@ public static class OfficialQuoteEndpoints
         {
             var actor = await auth.GetIdentityAsync(http, ct);
             var p = await Permission(db, actor, ct);
-            return Results.Ok(new { canView = p?.CanView == true || p?.CanManage == true || p?.CanAuthorize == true,
-                canManage = p?.CanManage == true, canAuthorize = p?.CanAuthorize == true,
+            if (actor is null) return Results.Unauthorized();
+            async Task<bool> Allowed(string scope) => await PangolinScopeAuthorization.IsAllowedAsync(db, actor, scope, ct);
+            var canEdit = await Allowed("pangolin.quotes.edit");
+            var canArchive = await Allowed("pangolin.quotes.archive");
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(new { canView = await Allowed("pangolin.quotes.view"),
+                canViewDetail = await Allowed("pangolin.quotes.view-detail"),
+                canViewArchived = await Allowed("pangolin.quotes.view-archived"),
+                canEdit, canArchive, canManage = canEdit && canArchive,
+                canPurge = await Allowed("pangolin.quotes.purge"),
+                canAuthorize = p?.CanAuthorize == true && await Allowed("pangolin.quotes.authorize"),
                 dholeApprovalQueueEnabled = config.GetValue<bool>("DholeSubmission:ApprovalQueueEnabled"),
                 dholeDirectOutboxEnabled = config.GetValue<bool>("DholeSubmission:DirectOutboxEnabled") });
-        });
+        }).RequirePangolinScope("pangolin.quotes.view-permissions");
         admin.MapGet("", async (AppDbContext db, AuthService auth, HttpContext http,
             int? page, CancellationToken ct) =>
         {
@@ -662,7 +671,7 @@ public static class OfficialQuoteEndpoints
                 .ToListAsync(ct);
             http.Response.Headers.CacheControl = "no-store";
             return Results.Ok(new { items, total, page = n });
-        });
+        }).RequirePangolinScope("pangolin.quotes.view");
         admin.MapGet("/{id:guid}", async (Guid id, AppDbContext db, AuthService auth,
             IConfiguration config, HttpContext http, CancellationToken ct) =>
         {
@@ -709,7 +718,7 @@ public static class OfficialQuoteEndpoints
                     directOutbox.ConfirmationEmailErrorCode != null ? "NeedsReview" :
                     directOutbox.ConfirmationEmailClaimedAtUtc != null ? "Claimed" : "Pending",
                 form = JsonSerializer.Deserialize<JsonElement>(q.FormJson), history });
-        });
+        }).RequirePangolinScope("pangolin.quotes.view-detail");
 
         // Administrative "Eliminar" archives only the inbox row. It never performs
         // a SQL DELETE, cancels a provider operation, or removes audit history.
@@ -767,7 +776,7 @@ public static class OfficialQuoteEndpoints
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return Results.Ok(new { q.Id, archived = true });
-        }).RequireRateLimiting("auth");
+        }).RequireRateLimiting("auth").RequirePangolinScope("pangolin.quotes.archive");
 
         admin.MapPut("/{id:guid}/review", async (Guid id, OfficialReviewUpdate update,
             AppDbContext db, AuthService auth, HttpContext http, CancellationToken ct) =>
@@ -835,7 +844,7 @@ public static class OfficialQuoteEndpoints
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return Results.Ok(new { q.Id, q.Status });
-        }).RequireRateLimiting("auth");
+        }).RequireRateLimiting("auth").RequirePangolinScope("pangolin.quotes.edit");
 
         admin.MapPut("/{id:guid}/authorization", async (Guid id, string decision, string? priority,
             AppDbContext db, AuthService auth, IConfiguration config, HttpContext http, CancellationToken ct) =>
@@ -900,7 +909,7 @@ public static class OfficialQuoteEndpoints
             return Results.Ok(new { q.Id, q.Authorization, q.AuthorizedAtUtc,
                 dholeDispatchState = staged ? "AwaitingConnector" : "Disabled",
                 dholePriority = staged ? selectedPriority : null });
-        }).RequireRateLimiting("auth");
+        }).RequireRateLimiting("auth").RequirePangolinScope("pangolin.quotes.authorize");
         app.MapOfficialQuotePurge();
         return app;
     }

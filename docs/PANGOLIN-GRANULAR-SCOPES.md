@@ -30,3 +30,21 @@ No grants UI/API yet; user-admin delegation, alternate routes, frontend/realtime
 ## Test candidate
 
 The disposable PangolinScopeHttpHarness exercises the actual scope filter and PostgreSQL grant lookups; it does not deploy or connect to real databases. Full production-route and realtime validation remains pending.
+
+## Batch 59 — administration
+
+| GET | /api/admin/users | pangolin.users.view |
+| POST | /api/admin/users | pangolin.users.create |
+| PATCH | /api/admin/users/{id:guid} | pangolin.users.edit |
+| DELETE | /api/admin/users/{id:guid} | pangolin.users.delete |
+| GET | /api/admin/quotes/official/permissions/me | pangolin.quotes.view-permissions |
+| GET | /api/admin/quotes/official | pangolin.quotes.view |
+| GET | /api/admin/quotes/official/{id:guid} | pangolin.quotes.view-detail |
+| DELETE | /api/admin/quotes/official/{id:guid} | pangolin.quotes.archive |
+| PUT | /api/admin/quotes/official/{id:guid}/review | pangolin.quotes.edit |
+| PUT | /api/admin/quotes/official/{id:guid}/authorization | pangolin.quotes.authorize |
+| GET | /api/admin/quotes/official/archived | pangolin.quotes.view-archived |
+| DELETE | /api/admin/quotes/official/archived/{id:guid} | pangolin.quotes.purge-archived |
+| DELETE | /api/admin/quotes/official/{id:guid}/purge | pangolin.quotes.purge |
+
+The archived purge endpoint additionally requires `pangolin.quotes.purge` to avoid alias bypass. Existing explicit Dhole approval is still required. Administrator account creation/promotion/modification requires all catalog scopes and, for an existing target with historical approval, the actor's explicit approval entitlement. This conservative rule is not a replacement for future role delegation and administration UI. Existing public/customer quote routes are unchanged. CI/staging and full realtime verification pending.

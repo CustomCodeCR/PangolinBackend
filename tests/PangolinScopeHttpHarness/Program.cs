@@ -62,9 +62,9 @@ async Task Expect(string scope, string? actor, HttpStatusCode expected)
     if (response.StatusCode != expected)
         throw new Exception($"{scope}/{actor}: expected {expected}, actual {response.StatusCode}");
 }
-if (PangolinScopeAuthorization.Catalog.Count != 20 ||
-    PangolinScopeAuthorization.Catalog.Distinct(StringComparer.Ordinal).Count() != 20)
-    throw new Exception("Expected 20 distinct scope codes.");
+if (PangolinScopeAuthorization.Catalog.Count != 33 ||
+    PangolinScopeAuthorization.Catalog.Distinct(StringComparer.Ordinal).Count() != 33)
+    throw new Exception("Expected 33 distinct scope codes.");
 foreach (var scope in PangolinScopeAuthorization.Catalog)
 {
     await Expect(scope, "admin", HttpStatusCode.OK);
@@ -83,6 +83,15 @@ async Task Override(Guid user, string scope, bool enabled)
     command.Parameters.AddWithValue("enabled", enabled);
     await command.ExecuteNonQueryAsync();
 }
+await Override(admin, "pangolin.quotes.purge", false);
+await Expect("pangolin.quotes.purge", "admin", HttpStatusCode.Forbidden);
+await Expect("pangolin.quotes.purge-archived", "admin", HttpStatusCode.OK);
+await Override(admin, "pangolin.quotes.purge", true);
+await Override(admin, "pangolin.users.edit", false);
+await Expect("pangolin.users.edit", "admin", HttpStatusCode.Forbidden);
+await Expect("pangolin.users.create", "admin", HttpStatusCode.OK);
+await Expect("pangolin.users.delete", "admin", HttpStatusCode.OK);
+await Override(admin, "pangolin.users.edit", true);
 await Override(admin, "pangolin.site.publish", false);
 await Expect("pangolin.site.publish", "admin", HttpStatusCode.Forbidden);
 await Expect("pangolin.site.edit-draft", "admin", HttpStatusCode.OK);
@@ -102,10 +111,15 @@ await using (var serviceScope = app.Services.CreateAsyncScope())
 {
     var db = serviceScope.ServiceProvider.GetRequiredService<AppDbContext>();
     var identity = new AuthIdentity(admin, Guid.Empty, "fixture", "fixture@example.test", "usuario", "admin", null);
+    if (await PangolinScopeAuthorization.CanManageAdministratorAsync(db, identity, null, default))
+        throw new Exception("Restricted actor must not create an unrestricted administrator.");
+    await Override(admin, "pangolin.site.publish", true);
+    if (!await PangolinScopeAuthorization.CanManageAdministratorAsync(db, identity, null, default))
+        throw new Exception("Full administrator must retain delegation.");
     if (await PangolinScopeAuthorization.IsAllowedAsync(db, identity, "pangolin.unknown", default))
         throw new Exception("Unknown capability must fail closed.");
 }
-Console.WriteLine("PASS: 20 exact endpoint capabilities, admin compatibility, anonymous/client denial, independent revocation, migration idempotency.");
+Console.WriteLine("PASS: 33 exact endpoint capabilities, admin compatibility, anonymous/client denial, independent revocation, migration idempotency.");
 
 internal sealed record FixtureActors(Guid Admin, Guid Client);
 internal sealed class FixtureAuth(

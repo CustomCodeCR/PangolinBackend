@@ -28,6 +28,19 @@ public static class PangolinScopeAuthorization
         "pangolin.media.create",
         "pangolin.media.edit",
         "pangolin.media.delete",
+        "pangolin.users.view",
+        "pangolin.users.create",
+        "pangolin.users.edit",
+        "pangolin.users.delete",
+        "pangolin.quotes.view-permissions",
+        "pangolin.quotes.view",
+        "pangolin.quotes.view-detail",
+        "pangolin.quotes.archive",
+        "pangolin.quotes.edit",
+        "pangolin.quotes.authorize",
+        "pangolin.quotes.view-archived",
+        "pangolin.quotes.purge-archived",
+        "pangolin.quotes.purge",
     });
 
     public static async Task<bool> IsAllowedAsync(AppDbContext db, AuthIdentity identity,
@@ -43,6 +56,22 @@ public static class PangolinScopeAuthorization
                  WHERE role_code = {identity.Role} AND scope_code = {scope}),
                 FALSE) AS "Value"
             """).SingleAsync(ct);
+    }
+
+    // Admin account creation/promotion would inherit role grants. Restricted
+    // administrators must never be able to delegate a broader administrator role.
+    public static async Task<bool> CanManageAdministratorAsync(AppDbContext db,
+        AuthIdentity actor, Guid? target, CancellationToken ct)
+    {
+        foreach (var scope in Catalog)
+            if (!await IsAllowedAsync(db, actor, scope, ct))
+                return false;
+        // Preserve the separate, historical Dhole approval entitlement.
+        if (target.HasValue && await db.OfficialQuotePermissions.AsNoTracking()
+            .AnyAsync(x => x.UserId == target.Value && x.CanAuthorize, ct))
+            return await db.OfficialQuotePermissions.AsNoTracking()
+                .AnyAsync(x => x.UserId == actor.UsuarioId && x.CanAuthorize, ct);
+        return true;
     }
 
     public static RouteHandlerBuilder RequirePangolinScope(this RouteHandlerBuilder endpoint, string scope)

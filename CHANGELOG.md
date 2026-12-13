@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.0] - 2026-12-13 (candidate batch 59)
+
+- Add 13 independent user and official quote administrative endpoint scopes, preserving legacy approval, quote protections and session revocation.
+- Block restricted administrator creation/promotion or modification of other administrators; preserve previous grants and make archive purge require the common purge scope as well.
+- Expose granular quote UI capabilities; add readiness probes and extend isolated authorization tests. Full frontend, realtime and staging verification pending.
+
 ## [1.2.1] - 2026-12-13 (candidate batch 58)
 
 - Add isolated PostgreSQL and HTTP authorization tests for all 20 capabilities, role inheritance, user revocation and migration idempotency.

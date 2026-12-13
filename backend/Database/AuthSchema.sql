@@ -320,5 +320,18 @@ INSERT INTO pangolin_role_scope_grants (role_code, scope_code) VALUES
     ('admin', 'pangolin.media.view'),
     ('admin', 'pangolin.media.create'),
     ('admin', 'pangolin.media.edit'),
-    ('admin', 'pangolin.media.delete')
+    ('admin', 'pangolin.media.delete'),
+    ('admin', 'pangolin.users.view'),
+    ('admin', 'pangolin.users.create'),
+    ('admin', 'pangolin.users.edit'),
+    ('admin', 'pangolin.users.delete'),
+    ('admin', 'pangolin.quotes.view-permissions'),
+    ('admin', 'pangolin.quotes.view'),
+    ('admin', 'pangolin.quotes.view-detail'),
+    ('admin', 'pangolin.quotes.archive'),
+    ('admin', 'pangolin.quotes.edit'),
+    ('admin', 'pangolin.quotes.authorize'),
+    ('admin', 'pangolin.quotes.view-archived'),
+    ('admin', 'pangolin.quotes.purge-archived'),
+    ('admin', 'pangolin.quotes.purge')
 ON CONFLICT (role_code, scope_code) DO NOTHING;

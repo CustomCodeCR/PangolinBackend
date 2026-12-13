@@ -47,7 +47,7 @@ public static class AdminUsersEndpoints
                 pageSize = size,
                 totalPages = (int)Math.Ceiling((double)total / size)
             });
-        });
+        }).RequirePangolinScope("pangolin.users.view");
 
 
         group.MapPost("", async (
@@ -69,6 +69,11 @@ public static class AdminUsersEndpoints
                 return Results.BadRequest(new { error = "Indica nombre, correo válido y rol. El código Dynamics es opcional." });
 
             await using var tx = await db.Database.BeginTransactionAsync(ct);
+            // Same lock as role changes; no restricted actor may create an unrestricted admin.
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(20261015)", ct);
+            if (role == "administrador" &&
+                !await PangolinScopeAuthorization.CanManageAdministratorAsync(db, actor, null, ct))
+                return Results.Forbid();
             // Serializa altas concurrentes de correo y de empresa.
             await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(20261027)", ct);
             if (await db.Usuarios.AnyAsync(u => u.Correo.ToLower() == email, ct))
@@ -112,7 +117,7 @@ public static class AdminUsersEndpoints
                 id = user.Uuid, correo = user.Correo, nombre = customer.Nombre,
                 role, activo = true, createdAt = user.CreatedAt
             });
-        });
+        }).RequirePangolinScope("pangolin.users.create");
 
         group.MapPatch("/{id:guid}", async (
             Guid id, UpdateUserAccessRequest input, AppDbContext db, AuthService auth, ContentUpdatesPublisher updates,
@@ -132,6 +137,10 @@ public static class AdminUsersEndpoints
             var user = await db.Usuarios.Include(u => u.Cliente)
                 .FirstOrDefaultAsync(u => u.Uuid == id && u.DeletedAt == null, ct);
             if (user is null) return Results.NotFound(new { error = "Cuenta no encontrada." });
+
+            if ((user.TipoAcceso == "usuario" || role == "administrador") &&
+                !await PangolinScopeAuthorization.CanManageAdministratorAsync(db, actor, id, ct))
+                return Results.Forbid();
 
             var newRole = role == "administrador" ? "usuario" : "cliente";
             var newStatus = input.Activo.Value;
@@ -167,7 +176,7 @@ public static class AdminUsersEndpoints
                 role = newRole == "usuario" ? "administrador" : "cliente",
                 activo = newStatus, createdAt = user.CreatedAt
             });
-        });
+        }).RequirePangolinScope("pangolin.users.edit");
         // Soft-delete only a persisted inactive account. Preserve quotes and audit
         // references; never cascade through customer or business data.
         group.MapDelete("/{id:guid}", async (
@@ -185,6 +194,9 @@ public static class AdminUsersEndpoints
             await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(20261015)", ct);
             var user = await db.Usuarios.FirstOrDefaultAsync(u => u.Uuid == id && u.DeletedAt == null, ct);
             if (user is null) return Results.NotFound(new { error = "Cuenta no encontrada." });
+            if (user.TipoAcceso == "usuario" &&
+                !await PangolinScopeAuthorization.CanManageAdministratorAsync(db, actor, id, ct))
+                return Results.Forbid();
             if (user.Status)
                 return Results.Conflict(new { error = "Primero desactiva la cuenta y guarda ese cambio antes de eliminarla." });
 
@@ -204,7 +216,7 @@ public static class AdminUsersEndpoints
             await tx.CommitAsync(ct);
             await updates.AdminsAsync("users");
             return Results.NoContent();
-        });
+        }).RequirePangolinScope("pangolin.users.delete");
 
     }
 }
